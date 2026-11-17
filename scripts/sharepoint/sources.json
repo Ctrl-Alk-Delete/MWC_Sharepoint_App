@@ -1,0 +1,15 @@
+{
+  "siteUrl": "https://midwestwc.sharepoint.com/sites/MWC",
+  "sources": [
+    { "title": "Active Projects", "file": "active-projects.json" },
+    { "title": "Estimates", "file": "estimates.json" },
+    { "title": "Contacts", "file": "contacts.json" },
+    { "title": "Job Contacts", "file": "job-contacts.json" },
+    { "title": "JobSpecifications", "file": "job-specifications.json" },
+    { "title": "OrderList", "file": "order-list.json" },
+    { "title": "Notes", "file": "notes.json" },
+    { "title": "General Contractors", "file": "general-contractors.json" },
+    { "title": "Architects", "file": "architects.json" },
+    { "title": "Products", "file": "products.json" }
+  ]
+}
