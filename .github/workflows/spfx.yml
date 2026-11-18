@@ -1,0 +1,33 @@
+name: Validate SPFx
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: mwc-operations
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26.13.1'
+          cache: npm
+          cache-dependency-path: mwc-operations/package-lock.json
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - run: npm run typecheck
+      - run: npm run lint
+      - name: Record package checksum
+        run: Get-FileHash sharepoint/solution/mwc-operations.sppkg -Algorithm SHA256 | Format-List | Out-File sharepoint/solution/SHA256.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mwc-operations-${{ github.sha }}
+          path: |
+            mwc-operations/sharepoint/solution/mwc-operations.sppkg
+            mwc-operations/sharepoint/solution/SHA256.txt

@@ -1,0 +1,62 @@
+import * as React from 'react';
+import type { Page } from '../data/models';
+import { READ_ONLY_WIDTH } from '../data/rules';
+export const message = (error: unknown): string => error instanceof Error ? error.message : 'Unable to complete the request. Please retry.';
+export function ErrorMessage({ error }: { error: string }): React.ReactElement {
+  return error ? <div className="error" role="alert">{error}</div> : <></>;
+}
+export function useReadOnly(): boolean {
+  const [readonly, setReadonly] = React.useState(() => window.matchMedia(`(max-width: ${READ_ONLY_WIDTH}px)`).matches);
+  React.useEffect(() => {
+    const query = window.matchMedia(`(max-width: ${READ_ONLY_WIDTH}px)`);
+    const update = (): void => setReadonly(query.matches);
+    update(); query.addEventListener('change', update);
+    return () => query.removeEventListener('change', update);
+  }, []);
+  return readonly;
+}
+export function usePage<T extends { Id: number }>(loader: (next?: string) => Promise<Page<T>>): {
+  items: T[]; loading: boolean; error: string; next?: string; more: () => Promise<void>; reload: () => void;
+} {
+  const [items, setItems] = React.useState<T[]>([]);
+  const [next, setNext] = React.useState<string>();
+  const [loading, setLoading] = React.useState(false);
+  const [error, setError] = React.useState('');
+  const [revision, setRevision] = React.useState(0);
+  const generation = React.useRef(0);
+  const lock = React.useRef(false);
+  const unlock = (): void => { lock.current = false; };
+  React.useEffect(() => {
+    const current = ++generation.current;
+    lock.current = true; setLoading(true); setError(''); setItems([]); setNext(undefined);
+    loader().then(page => {
+      if (current === generation.current) { setItems(page.items); setNext(page.next); }
+    }).catch(error => { if (current === generation.current) setError(message(error)); })
+      .finally(() => { if (current === generation.current) { setLoading(false); unlock(); } });
+    return () => { generation.current++; };
+  }, [loader, revision]);
+  const more = async (): Promise<void> => {
+    if (!next || lock.current) return;
+    lock.current = true; setLoading(true); setError('');
+    const current = generation.current;
+    try {
+      const page = await loader(next);
+      if (current === generation.current) {
+        setItems(previous => Array.from(new Map(previous.concat(page.items).map(item => [item.Id, item] as const)).values()));
+        setNext(page.next);
+      }
+    } catch (error) { if (current === generation.current) setError(message(error)); }
+    finally { if (current === generation.current) { setLoading(false); unlock(); } }
+  };
+  return { items, next, loading, error, more, reload: () => setRevision(value => value + 1) };
+}
+export function dateLabel(value?: string): string {
+  return value ? new Date(value).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }) : 'Not scheduled';
+}
+export function PageFooter({ loading, next, more, error, reload }: {
+  loading: boolean; next?: string; more: () => Promise<void>; error: string; reload: () => void;
+}): React.ReactElement {
+  return <div className="pageFooter">{loading && <span role="status">Loading…</span>}<ErrorMessage error={error} />
+    {error && <button type="button" onClick={reload} disabled={loading}>Retry loading</button>}
+    {next && <button type="button" onClick={more} disabled={loading}>Load more</button>}</div>;
+}
