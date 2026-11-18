@@ -1,7 +1,7 @@
-import type { DocumentItem, Job, JobDraft, JobNote, Metadata, NoteDraft, OperationsConfig, OperationsData, Page, Permissions, Transport } from './models';
-import { assertDesktop, assertJob, can, etag, jobFilter, quote } from './rules';
+import type { DocumentItem, FileActions, Job, JobDraft, JobNote, Metadata, NoteDraft, OperationsConfig, OperationsData, Page, Permissions, Transport } from './models';
+import { assertDesktop, assertFolder, assertJob, can, documentUrl, etag, itemsResource, jobFilter, officeAppUrl, quote, safeUrl } from './rules';
 
-const jobFields = 'Id,Job_x0020_Number,Job_x0020_Name,Status,Drafter,Install_x0020_Date,Note,FileRef,FileDirRef,ContentTypeId,EffectiveBasePermissions,FieldValuesAsText/Install_x0020_Date';
+const jobFields = 'Id,Job_x0020_Number,Job_x0020_Name,Status,Drafter,Install_x0020_Date,Note,FileRef,FileDirRef,FileLeafRef,ContentTypeId,EffectiveBasePermissions,FieldValuesAsText/Install_x0020_Date,Quartz,Tax,In_x002d_Wall,Street_x0020_Address,City,State,Zip';
 const noteFields = 'Id,JobNumber,Note,Resolution,Hide,EffectiveBasePermissions';
 type Json = Record<string, unknown>;
 
@@ -10,6 +10,7 @@ export class OperationsService implements OperationsData {
   private readonly transport: Transport;
   private readonly mobile: () => boolean;
   private metadataPromise: Promise<Metadata> | undefined;
+  private viewPromise: Promise<string> | undefined;
   public constructor(config: OperationsConfig, transport: Transport, mobile: () => boolean) {
     this.config = config; this.transport = transport; this.mobile = mobile;
   }
@@ -22,7 +23,7 @@ export class OperationsService implements OperationsData {
   private async request(url: string, method: 'GET' | 'POST' = 'GET', headers: Record<string, string> = {}, body?: string): Promise<Json> {
     const target = new URL(url);
     const api = new URL(`${this.config.siteUrl}/_api/`);
-    if (target.origin !== api.origin || !target.pathname.startsWith(api.pathname)) throw new Error('Invalid data-service URL.');
+    if (target.origin !== api.origin || target.username || target.password || !target.pathname.toLowerCase().startsWith(api.pathname.toLowerCase())) throw new Error('Invalid data-service URL.');
     const response = await this.transport.request(target.href, method, {
       Accept: 'application/json;odata=minimalmetadata', 'OData-Version': '', ...headers
     }, body);
@@ -39,7 +40,7 @@ export class OperationsService implements OperationsData {
   }
   private async page<T>(url: string, resource: string): Promise<Page<T>> {
     const target = new URL(url);
-    if (target.pathname !== new URL(resource).pathname) throw new Error('Invalid pagination resource.');
+    if (itemsResource(target.href, this.config.siteUrl) !== itemsResource(resource, this.config.siteUrl)) throw new Error('Invalid pagination resource.');
     const result = await this.request(url);
     const items = (result.value || result.results) as T[];
     if (!Array.isArray(items)) throw new Error('SharePoint returned an unexpected collection.');
@@ -50,7 +51,7 @@ export class OperationsService implements OperationsData {
     const base = `${this.list(this.config.jobsListId)}/items`;
     return this.page<Job>(next || this.query(base, {
       $select: jobFields, $expand: 'FieldValuesAsText', $filter: jobFilter(this.config, search, includeCompleted),
-      $orderby: 'Job_x0020_Number asc,Id asc', $top: '30'
+      $orderby: 'Status asc,Job_x0020_Number asc,Id asc', $top: '100'
     }), base);
   }
   public async job(id: number): Promise<Job> {
@@ -66,13 +67,54 @@ export class OperationsService implements OperationsData {
     if (typeof converted !== 'string' || !/^\d{4}-\d{2}-\d{2}T/.test(converted)) throw new Error('SharePoint could not convert the installation date using site regional settings.');
     return converted;
   }
-  public documents(folder: string, next?: string): Promise<Page<DocumentItem>> {
+  public documents(job: Job, folder: string, next?: string): Promise<Page<DocumentItem>> {
     const base = `${this.list(this.config.jobsListId)}/items`;
-    if (!folder.startsWith(`${this.config.jobsRoot}/`)) throw new Error('The folder is outside the job library.');
+    assertJob(job, this.config); assertFolder(job.FileRef, folder);
     return this.page<DocumentItem>(next || this.query(base, {
       $select: 'Id,FileLeafRef,FileRef,FSObjType,Modified', $filter: `FileDirRef eq ${quote(folder)}`,
       $orderby: 'FSObjType desc,FileLeafRef asc', $top: '50'
-    }), base);
+    }), base).then(page => {
+      page.items.forEach(file => assertFolder(job.FileRef, file.FileRef));
+      return page;
+    });
+  }
+  public async fileActions(job: Job, file: DocumentItem): Promise<FileActions> {
+    assertJob(job, this.config); assertFolder(job.FileRef, file.FileRef);
+    if (!Number.isSafeInteger(file.Id) || file.Id <= 0 || file.FSObjType !== 0) throw new Error('Select a file to preview.');
+    // Verify the item still belongs to this job; never resolve a supplied ID blindly.
+    const current = await this.request(`${this.list(this.config.jobsListId)}/items(${file.Id})?$select=Id,FileRef,FileLeafRef,FSObjType`) as unknown as DocumentItem;
+    assertFolder(job.FileRef, current.FileRef);
+    if (current.FSObjType !== 0 || current.FileRef !== file.FileRef) throw new Error('The file moved or changed. Refresh the folder before opening it.');
+    const raw = documentUrl(current.FileRef, this.config.siteUrl);
+    const download = new URL(`${this.config.siteUrl}/_layouts/15/download.aspx`);
+    download.searchParams.set('SourceUrl', raw);
+    let previewUrl: string | undefined;
+    try {
+      // This POST resolves a read-only viewer; it does not edit the file and is allowed on mobile.
+      const result: unknown = await this.request(`${this.list(this.config.jobsListId)}/items(${file.Id})/getWOPIFrameUrl(0)`, 'POST');
+      const object = result as Json;
+      const value = typeof result === 'string' ? result : object.value || object.GetWOPIFrameUrl || object.getWOPIFrameUrl;
+      if (typeof value === 'string' && value) {
+        const viewer = new URL(safeUrl(value, this.config.siteUrl));
+        if (/\/_layouts\/15\/(?:wopiframe|doc)\.aspx$/i.test(viewer.pathname)) previewUrl = viewer.href;
+      }
+    } catch {
+      // No associated WOPI renderer or blocked viewer: retain an explicit SharePoint fallback.
+    }
+    const image = /\.(png|jpe?g|gif|webp|bmp)$/i.test(current.FileLeafRef);
+    let browserUrl = previewUrl;
+    if (!browserUrl) {
+      if (!this.viewPromise) this.viewPromise = this.request(`${this.list(this.config.jobsListId)}?$select=DefaultViewUrl`).then(result => {
+        if (typeof result.DefaultViewUrl !== 'string' || !result.DefaultViewUrl) throw new Error('The library viewing URL is unavailable.');
+        return safeUrl(result.DefaultViewUrl, this.config.siteUrl);
+      }).catch(error => { this.viewPromise = undefined; throw error; });
+      const libraryView = new URL(await this.viewPromise);
+      libraryView.searchParams.set('id', current.FileRef); libraryView.searchParams.set('parent', current.FileRef.slice(0, current.FileRef.lastIndexOf('/')));
+      browserUrl = libraryView.href;
+    }
+    return { browserUrl, downloadUrl: download.href,
+      previewUrl: image ? undefined : previewUrl, imageUrl: image ? raw : undefined,
+      appUrl: officeAppUrl(current.FileLeafRef, raw) };
   }
   public notes(jobNumber: string, next?: string): Promise<Page<JobNote>> {
     const base = `${this.list(this.config.notesListId)}/items`;

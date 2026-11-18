@@ -3,7 +3,7 @@
   "solution": {
     "name": "mwc-operations-client-side-solution",
     "id": "d414a96d-3746-48eb-99a2-d56d1b59766a",
-    "version": "1.0.0.0",
+    "version": "1.1.0.0",
     "includeClientSideAssets": true,
     "developer": {
       "name": "",
@@ -14,10 +14,10 @@
     },
     "metadata": {
       "shortDescription": {
-        "default": "mwc-operations description"
+        "default": "MWC Operations Home and Job Workspace"
       },
       "longDescription": {
-        "default": "mwc-operations description"
+        "default": "Shared workflow navigation, job search, document previews, and permission-aware desktop editing."
       },
       "screenshotPaths": [],
       "videoUrl": "",
@@ -28,7 +28,7 @@
         "title": "mwc-operations Feature",
         "description": "The feature that activates elements of the mwc-operations solution.",
         "id": "092fd686-5427-40b6-bf1c-ec5e01229445",
-        "version": "1.0.0.0"
+        "version": "1.1.0.0"
       }
     ]
   },

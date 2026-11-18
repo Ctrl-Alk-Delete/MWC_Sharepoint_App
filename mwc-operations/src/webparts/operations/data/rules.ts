@@ -27,6 +27,41 @@ export function documentUrl(serverRelativePath: string, siteUrl: string): string
   // FileRef is a decoded path: #, %, and ? are filename characters, not URI syntax.
   return safeUrl(serverRelativePath.split('/').map(segment => encodeURIComponent(segment)).join('/'), siteUrl);
 }
+export const jobName = (job: Job): string => job.Job_x0020_Name?.trim() || job.FileLeafRef || job.FileRef.split('/').pop() || `Unnamed job ${job.Id}`;
+export function directionsUrl(job: Job): string | undefined {
+  if (!job.Street_x0020_Address?.trim() || (!job.City?.trim() && !job.Zip?.trim())) return undefined;
+  const url = new URL('https://www.google.com/maps/dir/');
+  url.searchParams.set('api', '1');
+  url.searchParams.set('destination', [job.Street_x0020_Address, job.City, job.State, job.Zip].filter(Boolean).join(', '));
+  return url.href;
+}
+export function assertFolder(root: string, path: string): void {
+  if (!path.startsWith('/') || path.includes('\\') || Array.from(path).some(character => character.charCodeAt(0) < 32) || path.split('/').some(segment => segment === '.' || segment === '..') ||
+      !(path.toLowerCase() === root.toLowerCase() || path.toLowerCase().startsWith(`${root.toLowerCase()}/`))) {
+    throw new Error('Navigation must stay inside this job’s Document Set.');
+  }
+}
+export function itemsResource(input: string, siteUrl: string): string {
+  const url = new URL(input);
+  const site = new URL(siteUrl);
+  if (url.origin !== site.origin || url.username || url.password || url.hash) throw new Error('Invalid pagination resource.');
+  let path: string;
+  try { path = decodeURIComponent(url.pathname).replace(/\/$/, '').toLowerCase(); }
+  catch { throw new Error('Invalid pagination encoding.'); }
+  const prefix = `${site.pathname.replace(/\/$/, '').toLowerCase()}/_api/web/lists`;
+  if (!path.startsWith(prefix)) throw new Error('Invalid pagination resource.');
+  const selector = path.slice(prefix.length);
+  const match = /^(?:\((?:guid)?'\{?([0-9a-f-]{36})\}?'\)|\/getbyid\('\{?([0-9a-f-]{36})\}?'\))\/items$/.exec(selector);
+  if (!match) throw new Error('Invalid pagination resource.');
+  return match[1] || match[2];
+}
+export function officeAppUrl(name: string, url: string): string | undefined {
+  const extension = name.split('.').pop()?.toLowerCase();
+  const scheme = /^(docx?|docm|dotx?)$/.test(extension || '') ? 'ms-word'
+    : /^(xlsx?|xlsm|xlsb)$/.test(extension || '') ? 'ms-excel'
+    : /^(pptx?|pptm|ppsx?)$/.test(extension || '') ? 'ms-powerpoint' : undefined;
+  return scheme ? `${scheme}:ofv|u|${url}` : undefined;
+}
 export function workflowUrl(url: string, siteUrl: string, jobNumber?: string, field?: string): string {
   const result = new URL(safeUrl(url, siteUrl));
   if (field && jobNumber) {
@@ -43,7 +78,10 @@ export function jobFilter(config: OperationsConfig, search: string, completed: b
     `FileDirRef eq ${quote(config.jobsRoot)}`
   ];
   if (!completed) terms.push("(Status ne '5 Complete' or Status eq null)");
-  if (search.trim()) terms.push(`(Job_x0020_Number eq ${quote(search.trim())} or startswith(Job_x0020_Name,${quote(search.trim())}))`);
+  if (search.trim()) {
+    const value = quote(search.trim());
+    terms.push(`(Job_x0020_Number eq ${value} or startswith(Job_x0020_Name,${value}) or ((Job_x0020_Name eq null or Job_x0020_Name eq '') and startswith(FileLeafRef,${value})))`);
+  }
   return terms.join(' and ');
 }
 export function assertJob(job: Job, config: OperationsConfig): void {

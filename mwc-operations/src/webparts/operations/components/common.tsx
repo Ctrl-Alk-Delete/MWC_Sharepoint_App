@@ -57,6 +57,6 @@ export function PageFooter({ loading, next, more, error, reload }: {
   loading: boolean; next?: string; more: () => Promise<void>; error: string; reload: () => void;
 }): React.ReactElement {
   return <div className="pageFooter">{loading && <span role="status">Loading…</span>}<ErrorMessage error={error} />
-    {error && <button type="button" onClick={reload} disabled={loading}>Retry loading</button>}
-    {next && <button type="button" onClick={more} disabled={loading}>Load more</button>}</div>;
+    {error && !next && <button type="button" onClick={reload} disabled={loading}>Retry loading</button>}
+    {next && <button type="button" onClick={more} disabled={loading}>{error ? 'Retry load more' : 'Load more'}</button>}</div>;
 }

@@ -59,3 +59,29 @@ Added files:
 - `mwc-operations/tsconfig.json`
 
 This inventory is also an added documentation file: `docs/implementation-files.md`.
+
+## Version 1.1.0 update (November 18, 2026)
+
+- `docs/development.md`: release behavior, full-width hosting, preview limits, and live-site acceptance checks.
+- `mwc-operations/config/package-solution.json`: package/feature version 1.1.0.0 and solution descriptions.
+- `mwc-operations/package.json`, `mwc-operations/package-lock.json`: npm version 1.1.0; no new dependencies.
+- `mwc-operations/src/webparts/operations/OperationsWebPart.manifest.json`: supported full-width hosting.
+- `mwc-operations/src/webparts/operations/components/Home.tsx`: compact navigation, eight-column table, mobile cards, note expansion, directions.
+- `mwc-operations/src/webparts/operations/components/Workspace.tsx`: consolidated header composition and prominent Home navigation; separate Overview removed.
+- `mwc-operations/src/webparts/operations/components/JobHeader.tsx` (new): header details/address and desktop editor side panel.
+- `mwc-operations/src/webparts/operations/components/JobPresentation.tsx` (new): reusable note excerpts and labelled Directions controls.
+- `mwc-operations/src/webparts/operations/components/Modal.tsx` (new): native modal dialogs, Escape handling, and focus restoration.
+- `mwc-operations/src/webparts/operations/components/FileBrowser.tsx`: bounded breadcrumbs, preview dialog, explicit file actions and fallback.
+- `mwc-operations/src/webparts/operations/components/common.tsx`: continuation retry without resetting loaded rows.
+- `mwc-operations/src/webparts/operations/components/Operations.module.scss`: scoped primary palette, full-width layout, cards, header, breadcrumbs and dialogs.
+- `mwc-operations/src/webparts/operations/data/models.ts`: job presentation fields and file-action service interface.
+- `mwc-operations/src/webparts/operations/data/rules.ts`: semantic paging-resource identity, document boundaries, address and Office-app URLs, name fallback.
+- `mwc-operations/src/webparts/operations/data/OperationsService.ts`: 100-record sorted jobs, shared paging fix, verified files and SharePoint-provided viewer/default-view URLs.
+- `mwc-operations/preview/entry.tsx`, `mwc-operations/preview/server.cjs`: synthetic classifications/addresses and local preview PDF fixture.
+- `mwc-operations/tests/operations.test.cjs`, `mwc-operations/tests/ui.test.cjs`: regression tests for paging, containment, views, layout, dialogs, draft retention and contrast.
+- `docs/implementation-files.md`: this inventory update.
+
+The internal `OperationsData.documents` signature now takes the selected Job as
+well as its folder path; all production and preview callers were updated. Page
+configuration, stored SharePoint fields, permissions and schemas are unchanged.
+No live deployment was performed.

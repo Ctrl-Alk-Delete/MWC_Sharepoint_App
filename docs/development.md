@@ -126,10 +126,10 @@ before using `npm start`. See [modern-page debugging](https://learn.microsoft.co
 - Home initially shows non-complete top-level job sets, including blank/recurring
   statuses. Include completed jobs adds `5 Complete`; documents never become jobs.
 - Exact job-number search retains leading zeros. Job-name search is prefix based.
-  Verify Load more with more than 30 jobs and more than 30 related notes.
+  Verify Load more with more than 100 jobs and more than 30 related notes.
 - Selecting a job opens Documents immediately. Verify 50+ files, nested folder
   navigation, an empty folder, and open-file/Document Set links.
-- Desktop editors can save only Job Name, Job Status, Drafter, Installation Date,
+- The header Edit job side panel lets desktop editors save only Job Name, Job Status, Drafter, Installation Date,
   and job-level Note. Verify a date change and unchanged date around DST boundaries
   against the site's regional settings. Job Number cannot be edited.
 - Add/edit a note, its resolution, and its Hide flag. Hidden notes stay out of the
@@ -165,3 +165,68 @@ undo user edits. For an immediate pause, disable desktop editing on the workspac
 web part or remove the new navigation entry. Monitor reported save/query failures
 and browser network responses during the pilot. No external telemetry service is
 added in this release.
+
+## Version 1.1.0 layout and navigation update
+
+The web part now uses a scoped light palette based on `#363F59`; the surrounding
+SharePoint site's theme is unchanged. The application width cap is removed and
+`supportsFullBleed` is enabled. Place it in a supported full-width section or
+single-part app page to use the available width. A normal narrow SharePoint column
+still constrains its content. No SharePoint DOM/CSS overrides are included.
+
+Home uses compact workflow/reference navigation above an eight-column job table.
+The table requests 100 jobs per batch and sorts in SharePoint by Status, Job Number,
+then Item ID. Quartz, Tax, In-Walls, job-level Note, and Directions replace the
+Installation Date column. Narrow layouts use job cards. Missing job names fall
+back to the Document Set folder name; name-prefix search also checks that fallback
+when the dedicated name is blank. Long notes have a two-line expandable excerpt.
+Directions requires a street and either a city or ZIP code and opens Google Maps
+in a new tab. No device location is collected by the web part.
+
+The Workspace header contains identity, address, classification, drafter,
+installation date, and job-level Note. Its desktop Edit job button opens a modal
+side panel; Close keeps the in-memory draft, Discard clears it, and navigating
+away loses it. Field scope, permissions, and ETag conflict detection are unchanged.
+Only the separate Notes records are displayed in Job Notes.
+
+Breadcrumbs are bounded to the current job's Document Set. The data service also
+checks every returned document path and verifies the selected file's current
+record before resolving viewing actions. Supported filename characters are encoded
+as path data, not URL fragments.
+
+Clicking a filename or Actions opens the preview dialog. SharePoint's documented
+`getWOPIFrameUrl(0)` read-only operation supplies a viewer URL where available;
+although this operation uses POST, it does **not** modify file contents. Raster
+images use image preview. No Microsoft Graph permissions, file converters, or
+third-party viewers are added. If embedding is unsupported, blocked, or not
+rendering, use the explicit alternatives. The SharePoint fallback uses the
+library's actual DefaultViewUrl rather than guessing a view filename.
+
+Download is an explicit action. Open in app is offered for supported Word, Excel,
+and PowerPoint extensions using `ofv` (view mode), and requires a device-installed
+handler. There is no promise of arbitrary PDF/CAD default-app launching. Browser
+and native SharePoint/app actions retain their own platform behavior.
+
+Pagination now recognizes equivalent item-resource paths (case, encoded quotes,
+GUID selector forms), checks the same web/list identity, and preserves continuation
+query strings. Failed Load more retains rows and retries the same continuation.
+It does not restart the search or fetch an entire source as a fallback.
+
+For the test deployment, also verify:
+
+- Actual tenant continuation URLs with at least 101 matching jobs; equivalent
+  representations are covered locally, but no live continuation was captured here.
+- Global ordering and acceptable query performance. Status was **not indexed** in
+  the reviewed export. An administrator should assess indexing before large-list
+  rollout; this release does not change the schema or create indexes.
+- Real PDF/Office renderers and tenant embedding policies. The local synthetic PDF
+  harness and mocked WOPI responses do not prove tenant-specific embedding support.
+- Keyboard focus containment/Escape/return in both dialogs, wide desktop, 1,024px
+  breakpoint, phone, long notes, missing addresses, and nested folders.
+- The app-catalog package version is **1.1.0.0** (npm version **1.1.0**). Install
+  the update on the test site and verify that its two page instances load the new
+  version before considering production rollout.
+
+Local automated checks and browser layout/dialog checks passed. No authenticated
+SharePoint integration test, app-catalog upload, page update, or production rollout
+was performed as part of this revision.
