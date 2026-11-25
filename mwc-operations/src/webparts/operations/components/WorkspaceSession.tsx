@@ -27,8 +27,8 @@ export function useDraftProtection(dirty: boolean, busy: boolean): void {
 
 // In an embedded workspace, portal into its single active surface. Standalone
 // workspaces keep their existing editor/preview dialogs and inline note form.
-export function WorkspaceSurface({ open, title, onClose, children, side, inline }: {
-  open: boolean; title: string; onClose: () => void; children: React.ReactNode; side?: boolean; inline?: boolean;
+export function WorkspaceSurface({ open, title, onClose, children, side, inline, busy = false }: {
+  open: boolean; title: string; onClose: () => void; children: React.ReactNode; side?: boolean; inline?: boolean; busy?: boolean;
 }): React.ReactElement {
   const session = React.useContext(SessionContext);
   const embedded = session?.embedded;
@@ -44,7 +44,7 @@ export function WorkspaceSurface({ open, title, onClose, children, side, inline 
   }, [embedded, open, activate, deactivate, owner, title]);
   if (embedded) return <>{open && session.target && createPortal(children, session.target)}</>;
   if (inline) return <>{open && children}</>;
-  return <Modal title={title} open={open} side={side} onClose={onClose}>{children}</Modal>;
+  return <Modal title={title} open={open} side={side} closeDisabled={busy} onClose={onClose}>{children}</Modal>;
 }
 
 export function useWorkspaceGuard(): {

@@ -17,6 +17,9 @@
   margin: auto;
   box-sizing: border-box;
   :global {
+    .fileContextMenu { position: fixed; z-index: 100; min-width: 160px; max-width: calc(100vw - 16px); padding: 4px; background: var(--panel); border: 1px solid var(--border); border-radius: 6px; box-shadow: 0 4px 16px #0003; }
+    .fileContextMenu button { display: block; width: 100%; text-align: left; border: 0; }
+
     * { box-sizing: border-box; }
     .topline, .sectionHeading, .actions, .folderBar { display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; }
     .topline { font-size: 13px; padding-bottom: 20px; color: var(--muted, #52645a); }

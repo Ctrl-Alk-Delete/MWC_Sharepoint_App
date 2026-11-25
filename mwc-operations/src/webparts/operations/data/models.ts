@@ -14,7 +14,7 @@ export interface JobNote {
 }
 export interface DocumentItem { Id: number; FileLeafRef: string; FileRef: string; FSObjType: number; Modified?: string;
   Document_x0020_Type?: string; EffectiveBasePermissions?: Permissions; '@odata.etag'?: string; 'odata.etag'?: string; }
-export interface FileActions { browserUrl: string; sharePointUrl: string; previewUrl?: string; imageUrl?: string; appUrl?: string; previewMessage?: string; pdfAppUrl?: string; pdfAppMessage?: string; }
+export interface FileActions { fileUrl: string; browserUrl: string; sharePointUrl: string; previewUrl?: string; imageUrl?: string; appUrl?: string; previewMessage?: string; pdfAppUrl?: string; pdfAppMessage?: string; }
 export interface Page<T> { items: T[]; next?: string; }
 export interface StatusField { choices: string[]; required: boolean; readOnly: boolean; }
 export interface NoteDraft { Note: string; Resolution: string; Hide: boolean; }
@@ -36,6 +36,8 @@ export interface OperationsData {
   job(id: number): Promise<Job>;
   documents(job: Job, folder: string, next?: string): Promise<Page<DocumentItem>>;
   fileActions(job: Job, file: DocumentItem): Promise<FileActions>;
+  renameFile(job: Job, file: DocumentItem, baseName: string): Promise<DocumentItem>;
+  recycleFile(job: Job, file: DocumentItem): Promise<void>;
   saveDocumentType(job: Job, file: DocumentItem, value: string): Promise<DocumentItem>;
   notes(jobNumber: string, next?: string): Promise<Page<JobNote>>;
   validateAssociation(job: Job): Promise<void>;
