@@ -1,0 +1,38 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/spfx-build/package-solution.schema.json",
+  "solution": {
+    "name": "mwc-operations-client-side-solution",
+    "id": "d414a96d-3746-48eb-99a2-d56d1b59766a",
+    "version": "1.5.0.0",
+    "includeClientSideAssets": true,
+    "developer": {
+      "name": "",
+      "websiteUrl": "",
+      "privacyUrl": "",
+      "termsOfUseUrl": "",
+      "mpnId": "Undefined-1.24.1"
+    },
+    "metadata": {
+      "shortDescription": {
+        "default": "MWC Operations Home and Job Workspace"
+      },
+      "longDescription": {
+        "default": "Shared workflow navigation, job search, document previews, and permission-aware desktop editing."
+      },
+      "screenshotPaths": [],
+      "videoUrl": "",
+      "categories": []
+    },
+    "features": [
+      {
+        "title": "mwc-operations Feature",
+        "description": "The feature that activates elements of the mwc-operations solution.",
+        "id": "092fd686-5427-40b6-bf1c-ec5e01229445",
+        "version": "1.5.0.0"
+      }
+    ]
+  },
+  "paths": {
+    "zippedPackage": "solution/mwc-operations.sppkg"
+  }
+}

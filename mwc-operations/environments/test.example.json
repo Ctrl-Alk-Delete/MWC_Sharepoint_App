@@ -1,0 +1,56 @@
+{
+  "siteUrl": "https://midwestwc.sharepoint.com/sites/MWC-App-Test",
+  "jobsListId": "<test Jobs library GUID>",
+  "notesListId": "<test Notes list GUID>",
+  "jobsRoot": "/sites/MWC-App-Test/Active Projects",
+  "jobContentTypeId": "<test Job Folder content type ID>",
+  "homePageUrl": "/sites/MWC-App-Test/SitePages/Operations-Home.aspx",
+  "workspacePageUrl": "/sites/MWC-App-Test/SitePages/Job-Workspace.aspx",
+  "workflowLinks": [
+    {
+      "key": "estimates",
+      "label": "Estimates",
+      "url": "/sites/MWC-App-Test/Estimates/Forms/AllItems.aspx"
+    },
+    {
+      "key": "specifications",
+      "label": "Job Specifications",
+      "url": "/sites/MWC-App-Test/Lists/JobSpecifications/AllItems.aspx",
+      "jobField": "JobNumber"
+    },
+    {
+      "key": "orders",
+      "label": "Order Items",
+      "url": "/sites/MWC-App-Test/Lists/OrderList/AllItems.aspx",
+      "jobField": "JobNumber"
+    },
+    {
+      "key": "jobContacts",
+      "label": "Job Contacts",
+      "url": "/sites/MWC-App-Test/Lists/Job Contacts/AllItems.aspx",
+      "jobField": "JobNumber"
+    }
+  ],
+  "referenceLinks": [
+    {
+      "key": "contacts",
+      "label": "Contact Directory",
+      "url": "/sites/MWC-App-Test/Lists/Contacts/AllItems.aspx"
+    },
+    {
+      "key": "contractors",
+      "label": "General Contractors",
+      "url": "/sites/MWC-App-Test/Lists/General Contractors/AllItems.aspx"
+    },
+    {
+      "key": "architects",
+      "label": "Architectural Firms",
+      "url": "/sites/MWC-App-Test/Lists/Architects/AllItems.aspx"
+    },
+    {
+      "key": "products",
+      "label": "Product Catalog",
+      "url": "/sites/MWC-App-Test/Lists/Products/AllItems.aspx"
+    }
+  ]
+}

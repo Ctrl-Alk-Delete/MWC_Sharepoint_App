@@ -1,0 +1,11 @@
+.tools/
+node_modules/
+lib/
+lib-commonjs/
+dist/
+temp/
+release/
+coverage/
+*.log
+.heft/
+sharepoint/solution/debug/
