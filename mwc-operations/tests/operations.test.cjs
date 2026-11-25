@@ -13,19 +13,21 @@ const permissions = { High: '0', Low: '7' };
 const job = { Id: 7, Job_x0020_Number: '00127', Job_x0020_Name: 'Library', FileRef: config.jobsRoot + '/00127 Library', FileDirRef: config.jobsRoot, ContentTypeId: config.jobContentTypeId, EffectiveBasePermissions: permissions, 'odata.etag': '"3"' };
 const note = { Id: 19, JobNumber: '00127', Note: 'Original', Hide: false, EffectiveBasePermissions: permissions, 'odata.etag': '"2"' };
 const draft = { Job_x0020_Name: 'New name', Status: '1 Drafting', Drafter: 'Ryan M', Install_x0020_Date: '', Note: 'Updated' };
-const file = { Id: 11, FileLeafRef: 'Plan #2 100%.pdf', FileRef: job.FileRef + '/Plan #2 100%.pdf', FSObjType: 0 };
+const file = { Id: 11, FileLeafRef: 'Plan #2 100%.pdf', FileRef: job.FileRef + '/Plan #2 100%.pdf', FSObjType: 0, EffectiveBasePermissions: permissions, 'odata.etag': '"4"' };
 function fixture(options = {}) {
   const calls = [];
   const transport = { async request(url, method, headers, body) {
     const parsed = new URL(url); calls.push({ url: parsed, method, headers, body: body ? JSON.parse(body) : undefined });
     const reply = (value, status = 200) => ({ ok: status >= 200 && status < 300, status, json: async () => value });
+    if (parsed.pathname.endsWith('/_api/site')) return reply({ Id: options.siteId || '12345678-1234-1234-1234-123456789abc' }, options.siteStatus || 200);
     if (parsed.searchParams.get('$select') === 'DefaultViewUrl') return reply({ DefaultViewUrl: config.jobsRoot + '/Forms/Folder Documents.aspx' });
     if (parsed.pathname.endsWith('/getWOPIFrameUrl(0)')) return reply({ value: options.wopi === undefined ? `${config.siteUrl}/_layouts/15/WopiFrame.aspx?sourcedoc=abc&action=view` : options.wopi }, options.viewerStatus || 200);
     if (method === 'POST') return reply({}, options.writeStatus || 204);
     if (parsed.pathname.includes('UTCToLocalTime')) return reply({ value: '2026-11-17T00:00:00' });
     if (parsed.pathname.includes('LocalTimeToUTC')) return reply({ value: '2026-11-18T06:00:00Z' });
-    if (parsed.pathname.includes("getbyinternalnameortitle('Status')")) return reply({ Choices: ['1 Drafting', '5 Complete'] });
+    if (parsed.pathname.includes("getbyinternalnameortitle('Status')")) return reply({ Choices: ['1 Drafting', '5 Complete'], ...options.statusField });
     if (parsed.pathname.includes("getbyinternalnameortitle('Drafter')")) return reply({ Choices: ['Ryan M'] });
+    if (parsed.pathname.includes("getbyinternalnameortitle('Document_x0020_Type')")) return reply({ Choices: ['Architectural Drawings', 'Photos'], Required: false, ReadOnlyField: false, FillInChoice: false, ...options.documentField });
     if (parsed.pathname.includes(`guid'${config.notesListId}'`)) {
       if (parsed.pathname.endsWith('/items(19)')) return reply({ ...note, ...options.note });
       if (parsed.pathname.endsWith('/items')) return reply({ value: [note], 'odata.nextLink': options.next });
@@ -36,7 +38,7 @@ function fixture(options = {}) {
     if (parsed.searchParams.get('$select') === 'Id') return reply({ value: options.duplicates ? [{ Id: 7 }, { Id: 8 }] : [{ Id: 7 }] });
     return reply({ value: options.items || [job], 'odata.nextLink': options.next });
   } };
-  return { service: new OperationsService(config, transport, options.mobile || (() => false)), calls };
+  return { service: new OperationsService(options.config || config, transport, options.mobile || (() => false), options.pdfLaunch), calls };
 }
 
 test('job query selects top-level document sets and preserves exact numbers and escaped prefixes', async () => {
@@ -47,7 +49,7 @@ test('job query selects top-level document sets and preserves exact numbers and 
   assert.ok(filter.includes("Job_x0020_Number eq '00''O'"));
   assert.ok(filter.includes("startswith(Job_x0020_Name,'00''O')"));
   assert.ok(filter.includes("Status eq null"));
-  assert.equal(calls[0].url.searchParams.get('$top'), '100');
+  assert.equal(calls[0].url.searchParams.get('$top'), '20');
   assert.equal(calls[0].url.searchParams.get('$orderby'), 'Status asc,Job_x0020_Number asc,Id asc');
   await service.jobs('', true); assert.ok(!calls[1].url.searchParams.get('$filter').includes('Status'));
 });
@@ -162,10 +164,14 @@ test('folder navigation and returned documents stay inside the selected Document
   }
   await assert.rejects(fixture({ items: [{ ...file, FileRef: config.jobsRoot + '/Other/secret.pdf' }] }).service.documents(job, job.FileRef), /inside/);
 });
-test('file previews resolve a view URL, explicit download and Office app actions without file edits', async () => {
+test('file previews resolve viewing, native library editing and Office app actions without file edits', async () => {
   const { service, calls } = fixture(); const result = await service.fileActions(job, file);
   assert.match(result.previewUrl, /WopiFrame.aspx/); assert.equal(result.browserUrl, result.previewUrl);
-  assert.equal(new URL(result.downloadUrl).searchParams.get('SourceUrl'), rules.documentUrl(file.FileRef, config.siteUrl));
+  const edit = new URL(result.sharePointUrl);
+  assert.equal(edit.searchParams.get('FilterField1'), 'ID'); assert.equal(edit.searchParams.get('FilterValue1'), '11');
+  assert.equal(edit.searchParams.get('RootFolder'), job.FileRef);
+  assert.equal(edit.searchParams.has('id'), false); assert.equal(edit.searchParams.has('parent'), false);
+  assert.equal(result.downloadUrl, undefined);
   assert.equal(result.appUrl, undefined);
   assert.equal(calls.filter(call => call.method === 'POST').length, 1);
   assert.ok(calls.every(call => !call.headers['X-HTTP-Method']));
@@ -204,4 +210,195 @@ test('primary palette has readable contrast on light surfaces and white header t
     const values = [luminance(foreground), luminance(background)].sort((a, b) => b - a);
     assert.ok((values[0] + 0.05) / (values[1] + 0.05) >= 4.5, `${foreground} on ${background}`);
   }
+});
+
+test('classification updates only its field with original ETag and rereads the saved row', async () => {
+  const { service, calls } = fixture();
+  const updated = await service.saveDocumentType(job, file, 'Photos');
+  const write = calls.find(call => call.method === 'POST');
+  assert.deepEqual(write.body, { Document_x0020_Type: 'Photos' });
+  assert.equal(write.headers['IF-MATCH'], '"4"');
+  assert.equal(updated.Id, file.Id);
+  assert.ok(calls.at(-1).url.searchParams.get('$select').includes('Modified'));
+  const cleared = fixture(); await cleared.service.saveDocumentType(job, file, '');
+  assert.deepEqual(cleared.calls.find(call => call.method === 'POST').body, { Document_x0020_Type: null });
+});
+
+test('classification rejects folders, moved files, lost permission, missing ETags and concurrent edits without writes', async () => {
+  for (const changes of [{ FSObjType: 1 }, { FileRef: config.jobsRoot + '/Other/file.pdf' }, { EffectiveBasePermissions: { High: '0', Low: '1' } }, { 'odata.etag': '"9"' }, { 'odata.etag': undefined }]) {
+    const { service, calls } = fixture({ file: changes });
+    await assert.rejects(service.saveDocumentType(job, file, 'Photos'));
+    assert.ok(calls.every(call => call.method === 'GET'));
+  }
+  const folder = fixture(); await assert.rejects(folder.service.saveDocumentType(job, { ...file, FSObjType: 1 }, 'Photos'), /Only files/);
+  const movedJob = fixture({ job: { FileRef: job.FileRef + ' renamed' } });
+  await assert.rejects(movedJob.service.saveDocumentType(job, file, 'Photos'), /job folder moved/);
+});
+
+test('classification respects required/read-only choices, legacy values, mobile and write conflicts', async () => {
+  await assert.rejects(fixture({ documentField: { Required: true } }).service.saveDocumentType(job, file, ''), /Choose/);
+  await assert.rejects(fixture({ documentField: { ReadOnlyField: true } }).service.saveDocumentType(job, file, 'Photos'), /read-only/);
+  await assert.rejects(fixture().service.saveDocumentType(job, file, 'Invented'), /existing/);
+  await fixture({ file: { Document_x0020_Type: 'Legacy' } }).service.saveDocumentType(job, { ...file, Document_x0020_Type: 'Legacy' }, 'Legacy');
+  await assert.rejects(fixture({ mobile: () => true }).service.saveDocumentType(job, file, 'Photos'), /1,024/);
+  let desktopChecks = 0;
+  await assert.rejects(fixture({ mobile: () => ++desktopChecks > 1 }).service.saveDocumentType(job, file, 'Photos'), /1,024/);
+  await assert.rejects(fixture({ writeStatus: 412 }).service.saveDocumentType(job, file, 'Photos'), /Someone changed/);
+});
+
+test('SharePoint-provided embed URLs are accepted without using the download endpoint', async () => {
+  const embedUrl = config.siteUrl + '/_layouts/15/embed.aspx?UniqueId=12345678-1234-1234-1234-123456789abc';
+  const { service, calls } = fixture({ wopi: embedUrl });
+  const result = await service.fileActions(job, file);
+  assert.equal(result.previewUrl, embedUrl); assert.equal(result.previewMessage, undefined);
+  assert.equal(calls[0].url.searchParams.get('$expand'), 'File');
+  assert.ok(calls[0].url.searchParams.get('$select').includes('File/UniqueId'));
+});
+
+test('PDFs without WOPI use only the verified file GUID for the SharePoint embed fallback', async () => {
+  const guid = '12345678-1234-1234-1234-123456789abc';
+  for (const options of [{ wopi: '' }, { viewerStatus: 403 }, { wopi: 'https://evil.example/embed.aspx' }]) {
+    const { service, calls } = fixture({ ...options, file: { File: { UniqueId: '{' + guid + '}' } } });
+    const result = await service.fileActions(job, file);
+    const preview = new URL(result.previewUrl);
+    assert.equal(preview.origin, new URL(config.siteUrl).origin);
+    assert.equal(preview.pathname, '/sites/MWC/_layouts/15/embed.aspx');
+    assert.equal(preview.searchParams.get('UniqueId'), guid);
+    assert.match(decodeURIComponent(new URL(result.browserUrl).pathname), /Forms\/Folder Documents.aspx/);
+    assert.equal(result.previewMessage, undefined);
+    assert.ok(calls.every(call => !call.headers['X-HTTP-Method']));
+  }
+  const invalid = await fixture({ wopi: '', file: { File: { UniqueId: 'not-a-guid' } } }).service.fileActions(job, file);
+  assert.equal(invalid.previewUrl, undefined); assert.match(invalid.previewMessage, /identifier.*unavailable/);
+});
+
+test('viewer failures and unsupported URLs have distinct explanations and non-PDFs do not get PDF fallback', async () => {
+  const empty = await fixture({ wopi: '' }).service.fileActions(job, file);
+  assert.match(empty.previewMessage, /did not return a viewing URL/);
+  const denied = await fixture({ viewerStatus: 403 }).service.fileActions(job, file);
+  assert.match(denied.previewMessage, /lookup failed.*permission/);
+  const unsupported = await fixture({ wopi: config.siteUrl + '/Forms/View.aspx' }).service.fileActions(job, file);
+  assert.match(unsupported.previewMessage, /does not support/);
+  const cad = { ...file, FileLeafRef: 'Plan.dwg', FileRef: job.FileRef + '/Plan.dwg' };
+  const result = await fixture({ wopi: '', file: { ...cad, File: { UniqueId: '12345678-1234-1234-1234-123456789abc' } } }).service.fileActions(job, cad);
+  assert.equal(result.previewUrl, undefined);
+});
+
+test('native edit routes identify the verified file in nested folders and cache the actual library view', async () => {
+  const path = job.FileRef + '/Sub #1 100%/Plan #2 100%.pdf';
+  const nested = { ...file, FileRef: path };
+  const { service, calls } = fixture({ file: nested });
+  for (let index = 0; index < 2; index++) {
+    const result = await service.fileActions(job, nested);
+    const edit = new URL(result.sharePointUrl);
+    assert.equal(edit.origin, new URL(config.siteUrl).origin);
+    assert.match(decodeURIComponent(edit.pathname), /Forms\/Folder Documents.aspx/);
+    assert.equal(edit.searchParams.get('RootFolder'), job.FileRef + '/Sub #1 100%');
+    assert.equal(edit.searchParams.get('FilterValue1'), String(file.Id));
+    assert.equal(edit.searchParams.get('FilterType1'), 'Counter');
+    assert.equal(edit.hash, ''); assert.ok(!result.sharePointUrl.includes('download.aspx'));
+  }
+  assert.equal(calls.filter(call => call.url.searchParams.get('$select') === 'DefaultViewUrl').length, 1);
+});
+
+const pdfContext = { enabled: true, eligible: () => true, email: 'pilot+test@example.com', userId: '33333333-3333-3333-3333-333333333333' };
+const pdfGuid = '22222222-2222-2222-2222-222222222222';
+test('PDF pilot constructs the direct handoff from verified GUIDs, cached source site and signed-in identity', async () => {
+  const name = 'Résumé #1 100% & notes.PDF';
+  const { service, calls } = fixture({ pdfLaunch: pdfContext, file: { FileLeafRef: name, File: { UniqueId: '{' + pdfGuid + '}' } } });
+  for (let index = 0; index < 2; index++) {
+    const result = await service.fileActions(job, file); const url = new URL(result.pdfAppUrl);
+    assert.equal(url.protocol, 'odopen:'); assert.equal(url.pathname, '/');
+    assert.equal(url.searchParams.get('fileId'), pdfGuid); assert.notEqual(url.searchParams.get('fileId'), String(file.Id));
+    assert.equal(url.searchParams.get('siteId'), '{12345678-1234-1234-1234-123456789abc}');
+    assert.equal(url.searchParams.get('listId'), '{' + config.jobsListId + '}');
+    assert.equal(url.searchParams.get('webUrl'), config.siteUrl);
+    assert.equal(url.searchParams.get('fileName'), name); assert.equal(url.searchParams.get('userEmail'), pdfContext.email);
+    assert.equal(url.searchParams.get('userId'), pdfContext.userId);
+    assert.ok(result.sharePointUrl); assert.equal(result.pdfAppMessage, undefined);
+  }
+  const siteReads = calls.filter(call => call.url.pathname.endsWith('/_api/site'));
+  assert.equal(siteReads.length, 1); assert.equal(siteReads[0].url.origin + siteReads[0].url.pathname, config.siteUrl + '/_api/site');
+  assert.ok(calls.every(call => !call.headers['X-HTTP-Method']));
+});
+
+test('PDF pilot defaults off and degrades safely for ineligible devices or missing launch information', async () => {
+  for (const options of [{}, { pdfLaunch: { ...pdfContext, enabled: false } }, { pdfLaunch: { ...pdfContext, eligible: () => false } },
+    { pdfLaunch: { ...pdfContext, userId: undefined } }, { pdfLaunch: { ...pdfContext, email: undefined } },
+    { pdfLaunch: pdfContext, siteStatus: 403 }, { pdfLaunch: pdfContext, siteId: 'invalid' },
+    { pdfLaunch: { ...pdfContext, userId: '7' } }]) {
+    const result = await fixture({ file: { File: { UniqueId: pdfGuid } }, ...options }).service.fileActions(job, file);
+    assert.equal(result.pdfAppUrl, undefined); assert.ok(result.sharePointUrl); assert.ok(result.previewUrl);
+    if (options.pdfLaunch?.enabled) assert.ok(result.pdfAppMessage);
+  }
+  const missing = await fixture({ pdfLaunch: pdfContext }).service.fileActions(job, file);
+  assert.equal(missing.pdfAppUrl, undefined); assert.match(missing.pdfAppMessage, /file information/);
+});
+
+test('pilot never gives non-PDF files the OneDrive PDF handoff and preserves Office actions', async () => {
+  const office = { ...file, FileLeafRef: 'Estimate.xlsx', FileRef: job.FileRef + '/Estimate.xlsx', File: { UniqueId: pdfGuid } };
+  const { service, calls } = fixture({ pdfLaunch: pdfContext, file: office });
+  const result = await service.fileActions(job, office);
+  assert.equal(result.pdfAppUrl, undefined); assert.match(result.appUrl, /^ms-excel:/);
+  assert.ok(!calls.some(call => call.url.pathname.endsWith('/_api/site')));
+});
+
+test('PDF launch builder rejects numeric or invalid GUIDs, unsafe source URLs and non-PDF names', () => {
+  const { pdfLaunchUrl } = require('../src/webparts/operations/data/pdfLaunch.ts');
+  const valid = { fileId: pdfGuid, siteId: pdfGuid, listId: config.jobsListId, userId: pdfContext.userId, email: pdfContext.email, webUrl: config.siteUrl, fileName: 'a.pdf' };
+  for (const change of [{ fileId: '11' }, { siteId: '' }, { listId: 'bad' }, { email: 'bad' }, { webUrl: 'http://example.com' }, { webUrl: 'https://user@example.com' }, { fileName: 'a.pdf.exe' }]) assert.throws(() => pdfLaunchUrl({ ...valid, ...change }));
+});
+
+test('PDF pilot queries the configured source site when the page is hosted elsewhere', async () => {
+  const source = { ...config, siteUrl: 'https://midwestwc.sharepoint.com/sites/PilotData', jobsRoot: '/sites/PilotData/Active Projects' };
+  const sourceJob = { ...job, FileRef: source.jobsRoot + '/Job', FileDirRef: source.jobsRoot };
+  const sourceFile = { ...file, FileRef: sourceJob.FileRef + '/Plan.pdf', File: { UniqueId: pdfGuid } };
+  const { service, calls } = fixture({ config: source, file: sourceFile, pdfLaunch: pdfContext });
+  const result = await service.fileActions(sourceJob, sourceFile);
+  const link = new URL(result.pdfAppUrl);
+  assert.equal(link.searchParams.get('webUrl'), source.siteUrl);
+  assert.ok(calls.some(call => call.url.href === source.siteUrl + '/_api/site?$select=Id'));
+  assert.ok(calls.every(call => call.url.pathname.startsWith('/sites/PilotData/')));
+});
+
+test('Status-only saves whitelist the field and work without a Job Number or association query', async () => {
+  const { service, calls } = fixture({ job: { Job_x0020_Number: '' }, duplicates: true });
+  await service.saveJobStatus({ ...job, Job_x0020_Number: '' }, '5 Complete');
+  const write = calls.find(call => call.method === 'POST');
+  assert.deepEqual(write.body, { Status: '5 Complete' }); assert.equal(write.headers['IF-MATCH'], '"3"');
+  assert.equal(write.headers['X-HTTP-Method'], 'MERGE');
+  assert.ok(!calls.some(call => call.url.searchParams.get('$select') === 'Id'));
+  assert.equal(calls.at(-1).method, 'GET');
+});
+
+test('Status metadata is cached and shared without fetching unrelated metadata for Home', async () => {
+  const { service, calls } = fixture();
+  await service.statusMetadata(); await service.statusMetadata();
+  assert.equal(calls.length, 1); await service.metadata();
+  assert.equal(calls.filter(call => call.url.pathname.includes("getbyinternalnameortitle('Status')")).length, 1);
+});
+
+test('Status-only saves reject permissions, stale ETags, invalid choices and mobile writes', async () => {
+  for (const options of [{ job: { EffectiveBasePermissions: { High: '0', Low: '1' } } }, { job: { 'odata.etag': '"9"' } }, { mobile: () => true }]) {
+    const { service, calls } = fixture(options); await assert.rejects(service.saveJobStatus(job, '5 Complete'));
+    assert.ok(calls.every(call => call.method === 'GET'));
+  }
+  await assert.rejects(fixture().service.saveJobStatus(job, 'Invented'), /Choose/);
+  await assert.rejects(fixture({ writeStatus: 412 }).service.saveJobStatus(job, '5 Complete'), /Someone changed/);
+});
+
+test('Status save enforces required and read-only field constraints and rechecks desktop after validation', async () => {
+  await assert.rejects(fixture({ statusField: { Required: true } }).service.saveJobStatus(job, ''), /Choose/);
+  await assert.rejects(fixture({ statusField: { ReadOnlyField: true } }).service.saveJobStatus(job, '5 Complete'), /read-only/);
+  const optional = fixture(); await optional.service.saveJobStatus(job, '');
+  assert.deepEqual(optional.calls.find(call => call.method === 'POST').body, { Status: null });
+  let checks = 0; await assert.rejects(fixture({ mobile: () => ++checks > 1 }).service.saveJobStatus(job, '5 Complete'), /1,024/);
+});
+
+test('all badge text palettes meet normal-text contrast on their light surfaces', () => {
+  const css = fs.readFileSync(require('node:path').join(__dirname, '../src/webparts/operations/components/Operations.module.scss'), 'utf8');
+  const luminance = hex => { const values = hex.match(/../g).map(channel => parseInt(channel, 16) / 255).map(value => value <= .04045 ? value / 12.92 : ((value + .055) / 1.055) ** 2.4); return values[0] * .2126 + values[1] * .7152 + values[2] * .0722; };
+  const palettes = [...css.matchAll(/\.tone-\w+ \{ background: #([a-f0-9]{6}); color: #([a-f0-9]{6});/g)];
+  assert.equal(palettes.length, 11);
+  for (const [, background, foreground] of palettes) assert.ok((luminance(background) + .05) / (luminance(foreground) + .05) >= 4.5, foreground);
 });

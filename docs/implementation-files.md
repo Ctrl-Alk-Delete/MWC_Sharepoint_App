@@ -85,3 +85,126 @@ The internal `OperationsData.documents` signature now takes the selected Job as
 well as its folder path; all production and preview callers were updated. Page
 configuration, stored SharePoint fields, permissions and schemas are unchanged.
 No live deployment was performed.
+
+## Version 1.2.0 update (November 24, 2026)
+
+- `components/Operations.tsx`: retained Home and selected-job overlay orchestration.
+- `components/Home.tsx`: normal-click job interception and explicit stale-results refresh.
+- `components/useJobNavigation.ts` (new): jobId history, direct links, Back/Forward, and guarded traversal.
+- `components/Workspace.tsx`: explicit job ID, embedded presentation, shared surfaces, navigation confirmation, and focus/scroll restoration.
+- `components/WorkspaceSession.tsx` (new): draft/save tracking, unload protection, and shared embedded editor/preview surfaces.
+- `components/JobHeader.tsx`, `components/NotesPanel.tsx`: retained drafts and embedded editors; standalone presentation preserved.
+- `components/FileBrowser.tsx`: shared embedded preview, folder retention after saves, and separate-tab downloads.
+- `components/Modal.tsx`: configurable dismissal, page scroll locking, and focus restoration.
+- `components/Operations.module.scss`: large desktop overlay, full-screen mobile presentation, and embedded surfaces.
+- `preview/entry.tsx`: Home overlays and explicit standalone-page preview routing.
+- `tests/ui.test.cjs`: navigation, drafts, saves, preview cleanup, retained Home state, and responsive regressions.
+- `package.json`, `package-lock.json`, `config/package-solution.json`: npm 1.2.0 / package 1.2.0.0; no dependency additions.
+- `docs/development.md`, `docs/implementation-files.md`: release behavior, validation limits, and file inventory.
+
+Component paths above are relative to `mwc-operations/src/webparts/operations/`;
+preview, test, package, and config paths are relative to `mwc-operations/`.
+All 49 automated tests, TypeScript, lint, and production packaging passed.
+Local browser checks verified embedded editing/preview, dirty Back confirmation,
+close/Forward behavior, and 390-pixel full-screen read-only presentation.
+SharePoint test-page validation remains required before production rollout.
+No schemas changed, and no live deployment was performed.
+
+## Version 1.2.1 routing correction (November 24, 2026)
+
+- `Home.tsx`: disable SharePoint router interception for desktop/mobile job links.
+- `Workspace.tsx`: preserve the Open full page new-tab behavior through the same supported attribute.
+- `tests/ui.test.cjs`: assert that Home job links opt out of the SharePoint router.
+- `package.json`, `package-lock.json`, `config/package-solution.json`: 1.2.1 / 1.2.1.0 release metadata.
+- `docs/development.md`, `docs/implementation-files.md`: deployment checks and change inventory.
+
+No source schemas or workflow destinations changed. Live SharePoint verification
+remains pending.
+
+## Version 1.3.0 update (November 24, 2026)
+
+- `data/OperationsService.ts`, `data/models.ts`: 20-job queries, document classification/permissions/ETags, cached field metadata, dedicated guarded classification save and row refresh.
+- `components/common.tsx`: opt-in sequential automatic paging, deduplication and in-place item updates.
+- `components/Home.tsx`, `components/Operations.tsx`: first-result placeholders, progressive loading to 100 and workspace pause/resume.
+- `components/FileBrowser.tsx`: accessible file-type icons, reordered columns, files-only inline classification, save/error/draft protection and folder-navigation confirmation.
+- `components/Workspace.tsx`: read-only/metadata wiring and classification-aware unsaved-change message.
+- `components/Operations.module.scss`: scoped placeholders, compact file icons and inline editor layout.
+- `preview/entry.tsx`: synthetic classification metadata, editable file permissions and save response.
+- `tests/operations.test.cjs`, `tests/ui.test.cjs`: progressive loading, stale responses, pause/resume, classification-only writes, permissions, ETags, folders, metadata constraints, icons, resizing and save failures.
+- `package.json`, `package-lock.json`, `config/package-solution.json`: npm 1.3.0 / package 1.3.0.0; dependency versions unchanged.
+- `docs/development.md`, `docs/implementation-files.md`: behavior, release checks and inventory.
+
+Component/data paths above are relative to `mwc-operations/src/webparts/operations/`;
+other app paths are relative to `mwc-operations/`. Live SharePoint validation and
+first-result timing remain pending. No schema changes or production rollout.
+
+## Version 1.3.1 PDF preview correction (November 24, 2026)
+
+- `data/OperationsService.ts`: select the verified file GUID, accept SharePoint embed viewer URLs, add PDF GUID fallback and viewer-resolution diagnostics; preserve independent native viewing fallback.
+- `data/models.ts`: optional previewMessage on FileActions.
+- `components/FileBrowser.tsx`: display resolution/failure explanations and preserve native new-tab file actions.
+- `tests/operations.test.cjs`, `tests/ui.test.cjs`: embed allowlist, PDF fallback/GUID validation, diagnostic states, non-PDF behavior and link interception regressions.
+- `package.json`, `package-lock.json`, `config/package-solution.json`: npm 1.3.1 / package 1.3.1.0; no dependency changes.
+- `docs/development.md`, `docs/implementation-files.md`: release behavior and live validation limitations.
+
+No schema change or live deployment. Tenant-specific preview verification remains pending.
+
+## Version 1.3.2 native editing route (November 24, 2026)
+
+- `data/OperationsService.ts`: resolve and cache the actual library view for every preview; construct a native folder/item editing route independently of embedded viewing; remove custom download URL generation.
+- `data/models.ts`: replace FileActions.downloadUrl with FileActions.sharePointUrl (internal interface).
+- `components/FileBrowser.tsx`: Edit in SharePoint link with native Open in app instructions; remove custom Download action and fallback suggestion.
+- `preview/entry.tsx`: synthetic native-edit route fixture.
+- `tests/operations.test.cjs`, `tests/ui.test.cjs`: route identity, nested/encoded paths, view caching, new-tab behavior and no custom Download action.
+- `package.json`, `package-lock.json`, `config/package-solution.json`: npm 1.3.2 / package 1.3.2.0; dependency versions unchanged.
+- `docs/development.md`, `docs/implementation-files.md`: verification findings, two-step workflow and live acceptance checks.
+
+No schemas changed. Direct generic app launching was not verified as a supported
+public SPFx interface. Native library round-trip validation remains pending.
+
+## Version 1.4.0 PDF app-launch pilot (November 24, 2026)
+
+- `OperationsWebPart.ts`, `OperationsWebPart.manifest.json`: default-off property, property-pane toggle and signed-in launch context; service recreated when pilot setting changes.
+- `data/pdfLaunch.ts` (new): typed pilot context, GUID/source validation and encoded OneDrive protocol builder.
+- `data/OperationsService.ts`, `data/models.ts`: source-site ID caching, verified PDF eligibility, optional launch URL and prerequisite explanation; existing Office behavior retained.
+- `components/FileBrowser.tsx`: prepared user-clicked launch link, Windows/width gating, prerequisites and retained fallback; no download or launch-success inference.
+- `tests/operations.test.cjs`, `tests/ui.test.cjs`: default-off/missing metadata, encoded identities and names, source-site caching/cross-site data, Office preservation, link behavior and resizing.
+- `package.json`, `package-lock.json`, `config/package-solution.json`: npm 1.4.0 / package 1.4.0.0, unchanged dependency versions.
+- `docs/development.md`, `docs/implementation-files.md`: test-page enabling instructions, limitations and release gate.
+
+Live Windows/OneDrive launch and save-back checks are pending. No tenant deployment
+or production pilot enablement was performed.
+
+## Version 1.4.1 preview controls cleanup (November 24, 2026)
+
+- `components/FileBrowser.tsx`: remove Edit in SharePoint and the two requested instruction paragraphs; update preview fallback text.
+- `components/Workspace.tsx`: rename Open full page to Open full page workspace.
+- `data/OperationsService.ts`, `data/pdfLaunch.ts`: prerequisite/error messages reference the remaining Open in new tab action.
+- `tests/ui.test.cjs`: update action/text assertions and verify the renamed full-page link and retained PDF launcher.
+- `package.json`, `package-lock.json`, `config/package-solution.json`: npm 1.4.1 / package 1.4.1.0, no dependency changes.
+- `docs/development.md`, `docs/implementation-files.md`: release notes and file inventory.
+
+## Version 1.4.2 focus theme (November 24, 2026)
+
+- `components/Operations.module.scss`: shared focus token #363F59 replaces the orange outline; retains accessible white focus in the dark header.
+- `package.json`, `package-lock.json`, `config/package-solution.json`: npm 1.4.2 / package 1.4.2.0; dependency versions unchanged.
+- `docs/development.md`, `docs/implementation-files.md`: release notes and modified-file inventory.
+
+## Version 1.5.0 Status and Document Type badges (November 24, 2026)
+
+- `components/ChoiceBadge.tsx` (new): shared mapped color/icon badges with neutral fallback and full stored labels.
+- `components/Home.tsx`: permission-aware inline Status editor, retained drafts, navigation guard, mobile draft display and explicit refresh after save.
+- `components/Operations.tsx`: connect the retained Home draft controller to browser navigation protection.
+- `components/JobHeader.tsx`, `components/FileBrowser.tsx`: reuse badges for workspace Status and Document Type without expanding editing scope.
+- `components/WorkspaceSession.tsx`: reset unload bypass for subsequent dirty sessions after a cancelled/discarded Home transition.
+- `components/common.tsx`: protect saved row updates from older duplicate continuation responses until explicit reload.
+- `components/Operations.module.scss`: scoped badge palettes, SVG layout and inline Status editor styling.
+- `data/models.ts`, `data/OperationsService.ts`: cached Status field metadata and dedicated guarded Status-only save method.
+- `preview/entry.tsx`: synthetic status metadata/save support.
+- `tests/operations.test.cjs`, `tests/ui.test.cjs`: field-only writes, metadata caching, permissions/conflicts/requiredness, contrast, navigation/drafts, mobile, explicit refresh and duplicate continuation regression.
+- `package.json`, `package-lock.json`, `config/package-solution.json`: npm 1.5.0 / package 1.5.0.0, no dependency version changes.
+- `docs/development.md`, `docs/implementation-files.md`: release behavior, validation limits and inventory.
+
+Local browser checks confirmed badge appearance, Status save/focus restoration,
+dirty navigation prompt, workspace badge reuse and Document Type editing. Live
+SharePoint test-site validation remains pending. No schemas or live pages changed.

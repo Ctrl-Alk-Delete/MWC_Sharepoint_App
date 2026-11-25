@@ -12,9 +12,11 @@ export interface JobNote {
   Id: number; JobNumber: string; Note?: string; Resolution?: string; Hide: boolean;
   EffectiveBasePermissions?: Permissions; '@odata.etag'?: string; 'odata.etag'?: string;
 }
-export interface DocumentItem { Id: number; FileLeafRef: string; FileRef: string; FSObjType: number; Modified?: string; }
-export interface FileActions { browserUrl: string; downloadUrl: string; previewUrl?: string; imageUrl?: string; appUrl?: string; }
+export interface DocumentItem { Id: number; FileLeafRef: string; FileRef: string; FSObjType: number; Modified?: string;
+  Document_x0020_Type?: string; EffectiveBasePermissions?: Permissions; '@odata.etag'?: string; 'odata.etag'?: string; }
+export interface FileActions { browserUrl: string; sharePointUrl: string; previewUrl?: string; imageUrl?: string; appUrl?: string; previewMessage?: string; pdfAppUrl?: string; pdfAppMessage?: string; }
 export interface Page<T> { items: T[]; next?: string; }
+export interface StatusField { choices: string[]; required: boolean; readOnly: boolean; }
 export interface NoteDraft { Note: string; Resolution: string; Hide: boolean; }
 export interface JobDraft { Job_x0020_Name: string; Status: string; Drafter: string; Install_x0020_Date: string; Note: string; }
 export interface WorkflowLink { key: string; label: string; url: string; jobField?: string; }
@@ -23,14 +25,18 @@ export interface OperationsConfig {
   jobContentTypeId: string; homePageUrl: string; workspacePageUrl: string;
   workflowLinks: WorkflowLink[]; referenceLinks: WorkflowLink[];
 }
-export interface Metadata { statuses: string[]; drafters: string[]; notesPermissions: Permissions; }
+export interface Metadata { statuses: string[]; drafters: string[]; notesPermissions: Permissions;
+  documentType: { choices: string[]; required: boolean; readOnly: boolean; fillIn: boolean }; }
 export interface HttpResponse { ok: boolean; status: number; json(): Promise<unknown>; }
 export interface Transport { request(url: string, method: 'GET' | 'POST', headers?: Record<string, string>, body?: string): Promise<HttpResponse>; }
 export interface OperationsData {
+  statusMetadata(): Promise<StatusField>;
+  saveJobStatus(job: Job, status: string): Promise<Job>;
   jobs(search: string, includeCompleted: boolean, next?: string): Promise<Page<Job>>;
   job(id: number): Promise<Job>;
   documents(job: Job, folder: string, next?: string): Promise<Page<DocumentItem>>;
   fileActions(job: Job, file: DocumentItem): Promise<FileActions>;
+  saveDocumentType(job: Job, file: DocumentItem, value: string): Promise<DocumentItem>;
   notes(jobNumber: string, next?: string): Promise<Page<JobNote>>;
   validateAssociation(job: Job): Promise<void>;
   metadata(): Promise<Metadata>;

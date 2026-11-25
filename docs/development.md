@@ -230,3 +230,268 @@ For the test deployment, also verify:
 Local automated checks and browser layout/dialog checks passed. No authenticated
 SharePoint integration test, app-catalog upload, page update, or production rollout
 was performed as part of this revision.
+
+## Version 1.2.0: in-page Job Workspace
+
+Home job links now open one workspace overlay while keeping Home mounted. Desktop
+uses a large dialog; layouts at or below 1,024 CSS pixels use a full-screen,
+read-only workspace. Search, completed-job filtering, loaded pages, note expansion,
+and Home's scroll position remain in memory behind the dialog. Ctrl/Cmd-click,
+Shift-click, middle-click, and the link's native context menu still use the
+standalone workspace URL. Non-job workflow/reference links are unchanged.
+
+The Home URL represents the selected job with `jobId`. Opening from Home adds a
+namespaced history entry, Back closes it, and Forward reopens it. A directly loaded
+Home URL with `jobId` restores the overlay; its Close action removes that parameter
+in place rather than leaving Operations Home. Existing standalone workspace links
+remain supported. The embedded toolbar also offers Open full page in a new tab.
+
+The embedded editor, note form, and file preview use one active surface inside the
+workspace dialog, with Back to job. The underlying workspace stays mounted, so its
+folder selection, loaded files/notes, scroll position, and draft values are kept.
+Previews release their iframe when dismissed. No workspaces are prefetched for Home
+rows: job data is requested only after selection, and existing metadata caching is
+reused. In-flight reads may finish after closing, but their results are ignored;
+no background polling or additional dependency is introduced.
+
+Dirty job and note drafts are tracked even after returning to the job view. Close
+or same-window navigation asks Keep editing or Discard changes in the existing
+overlay; it does not open another modal. Busy saves block dismissal. Browser Back
+between the application's own history entries restores the current entry before
+asking, so cancelling does not add duplicate history entries or lose the draft.
+Native beforeunload protection is attached only while dirty/busy. Its reload/tab
+closure warning depends on browser support and interaction policy; it cannot
+protect against a browser process being killed. Drafts are not persisted to storage.
+
+Successful job/note edits mark retained Home results as potentially outdated.
+Refresh jobs explicitly reruns the existing search/filter and reapplies server
+sorting; the app does not silently reorder a partly loaded result set. Standalone
+workspaces retain the existing edit side panel and preview dialog. Their drafts
+also receive navigation/unload protection.
+
+Run the existing build/test commands. The npm version is **1.2.0**, and the SPFx
+package/feature version is **1.2.0.0**. No page configuration, schemas, permissions,
+or environment GUID changes are needed. Local preview starts in Home mode,
+including when opened with `?jobId=1`; use `?standalone=1&jobId=1` to exercise the
+standalone presentation in the local harness.
+
+Before rollout, validate the updated package on the SharePoint test page:
+
+- Open/close after searching, filtering, paging and expanding a row note. Verify
+  scroll/focus restoration and no extra Home query on closing.
+- Test Home deep links, reload, Back/Forward, and Open full page. Test keyboard
+  Escape, focus containment and focus return, including Back from a dirty edit.
+- Edit job details, add/edit a note, return to the job, and reopen the kept draft.
+  Test permission denial, concurrent saves, failed saves, and slow saves while
+  trying Close, Back, or Escape. Verify the refresh notice after a successful save.
+- Preview a file from a nested folder, return to that folder, and close the
+  workspace; verify there is only one modal and the preview iframe is removed.
+- Verify desktop/tablet/phone layouts and resizing while editing. Mobile remains
+  read-only; native SharePoint links retain their existing platform behavior.
+
+Authenticated SharePoint integration checks and production rollout are still
+required. This revision does not upload the package or modify live pages.
+
+## Version 1.2.1: SharePoint job-link routing correction
+
+Home job links in both desktop rows and mobile cards now opt out of SharePoint's
+page router with `data-interception="off"`. The existing React handler opens the
+in-page workspace; modified clicks keep their standalone destination. The embedded
+Open full page link also opts out so SharePoint respects its new-tab target.
+See https://learn.microsoft.com/en-us/sharepoint/dev/spfx/hyperlinking.
+
+The package version is 1.2.1.0 (npm 1.2.1). Replace the previous package in the
+appropriate App Catalog, update the site's installed app where offered, and hard
+refresh Operations Home. Verify a normal job-name click leaves the page path on
+Operations Home and adds jobId, displaying Close workspace. A URL whose page path
+changes to Job-Workspace.aspx indicates full-page navigation instead. This fix has
+not yet been verified inside the live SharePoint page router.
+
+## Version 1.3.0: progressive jobs and file classification
+
+Home requests 20 jobs per response and renders each completed response immediately.
+It follows continuations sequentially until 100 records have been received or no
+continuation remains. Load more then retrieves one additional page per click.
+Rows are deduplicated by item ID; filtering and ordering stay server-side. Search,
+completed filtering, and Refresh jobs reset the sequence and ignore older results.
+Initial placeholder rows reserve space. Continuation failures retain current rows
+and retry the same continuation. Automatic continuation pauses while a workspace
+is open; an already in-flight request may complete, and loading resumes on close.
+There is no per-record streaming, render delay, workspace prefetch, or schema change.
+
+Documents use Type, Name, Document Type, Modified, Actions. Type icons distinguish
+folders, PDF, Word, Excel, PowerPoint, images, CAD and generic files. Document Type
+is editable only on files, on desktop with item edit permission and editable field
+metadata. Choices, required state, and read-only constraints come from SharePoint.
+Legacy stored values remain visible; optional fields may be cleared. The UI offers
+choices only, even if SharePoint is configured to allow fill-in values.
+
+One inline editor is active at a time, using explicit Save and Cancel. A changed
+classification must be saved or discarded before opening a different file or
+folder. Workspace Close, browser unload and same-window navigation use the shared
+draft guard. Resizing retains the draft but disables saving at <=1,024 CSS pixels.
+Saves block dismissal and navigation. Failed saves keep the draft for comparison.
+The service verifies the parent and file paths, file kind, fresh edit permissions,
+field constraints and original ETag, then MERGEs only Document_x0020_Type. The saved
+row and Modified value are reread without resetting folder, paging or scroll.
+
+Release: npm 1.3.0 / package 1.3.0.0. Deploy to the isolated test catalog first.
+Verify actual 20-record responses and continuations, classification editing under
+real permissions, conflicts, nested folders, read-only resizing and both embedded
+and standalone pages. Measure cold and warm first-job display on the test site,
+separating web-part startup from SharePoint query latency. Local synthetic timings
+cannot establish tenant performance; authenticated test-site timing and validation
+remain pending. No live deployment is performed by the local build.
+
+Validation result: all 60 automated tests, TypeScript, lint, and production packaging passed. Local browser checks confirmed compact icons, inline save/Modified refresh, keyboard focus return, and retained read-only drafts at 390px. Authenticated SharePoint checks remain pending.
+
+## Version 1.3.1: embedded PDF preview resolution
+
+The viewer allowlist now accepts SharePoint-provided embed.aspx URLs in addition
+to WopiFrame.aspx and Doc.aspx, while retaining HTTPS/same-tenant validation.
+File verification selects File/UniqueId. When a PDF has no accepted WOPI URL,
+a valid GUID from that verified file supplies a same-site embed.aspx preview URL.
+The independent Open in new tab fallback remains the library's native viewing
+page; no raw PDF/download endpoint is silently embedded. No Graph permission,
+external viewer, file conversion, or schema change is introduced.
+
+Missing/unsupported viewer URLs and failed viewer lookups now have separate
+explanations when no fallback can be resolved. Browser-reported embed failures
+or the explicit Preview not displaying action explain that a new-tab viewer may
+work even when embedding does not. Cross-origin frame restrictions cannot always
+be detected programmatically; Open in new tab and Download remain available.
+File actions opt out of SharePoint router interception to preserve new-tab behavior.
+
+Release npm 1.3.1 / package 1.3.1.0. Test the reported PDF in the tenant after
+installing the update: preview, Open in new tab, explicit download, nested folders,
+and mobile. The live failure cause and tenant embed policy have not been captured;
+a working new-tab preview proves file viewing, not iframe embeddability.
+Validation: all 64 automated tests, TypeScript, lint, and production packaging passed. Live tenant PDF embedding remains unverified.
+
+## Version 1.3.2: route to native SharePoint app editing
+
+Verification found Microsoft's documented Open > Open in app library workflow for
+all file types, including PDFs, using the default app through the OneDrive client
+and Files On-Demand. The user verified that native workflow saves back successfully.
+No supported public SPFx API for directly invoking the generic native command was
+verified. Official ODOpen protocol documentation describes library sync; examples
+of odopen://openFile are not treated as a stable public integration contract.
+References:
+https://support.microsoft.com/en-us/sharepoint/sync/open-a-onedrive-or-sharepoint-file-in-the-desktop-app-instead-of-the-browser
+https://learn.microsoft.com/en-us/openspecs/sharepoint_protocols/ms-filesync/967d897f-7ad2-4351-83be-bc419e6a4e57
+
+The custom preview now offers Edit in SharePoint in a separate tab. It resolves
+the library's actual DefaultViewUrl, navigates to the verified file's parent folder
+with RootFolder, and filters by its item ID. The MWC schema export's default Job
+Documents view has no saved filter. This is a two-step editing route: select the
+file in SharePoint and choose Open > Open in app. It does not directly launch an
+arbitrary desktop app, introduce Graph permissions, or change device settings.
+Open in new tab and the existing supported Office protocol actions remain available.
+
+The custom Download action and download URL contract were removed, including the
+fallback message's Download suggestion. SharePoint's own viewer/library controls
+can still offer downloads; this change does not block downloading at tenant level.
+The native library retains its own permissions and mobile editing behavior. Save
+the original file and wait for OneDrive sync before verifying changes here.
+
+Release npm 1.3.2 / package 1.3.2.0. All 66 tests, TypeScript, lint and production
+packaging passed. Tests cover nested paths with spaces, percent and hash characters,
+exact item filtering, cached view metadata, preview preservation, route instructions
+and removal of our Download control. Live link-to-library-to-app round-trip testing
+remains pending. Install on the isolated test site and verify a PDF edit creates
+the expected SharePoint version before production rollout.
+
+## Version 1.4.0: PDF-only OneDrive app-launch pilot
+
+The new web-part property Enable PDF app-launch pilot defaults off, including on
+existing page instances where the property is absent. On test pages only, edit
+the page, select Operations, enable this setting in the property pane, and publish
+the page. Home's embedded workspace uses Home's setting; enable it separately on
+the standalone Workspace page if testing that entry point. Leave production off.
+The desktop custom-editing toggle is independent of this native application link.
+
+On Windows above 1,024 CSS pixels, verified PDFs can show Open in app, backed by a
+prepared odopen://openFile/ hyperlink. It passes the file GUID (not item number),
+source site-collection GUID resolved from the configured site's /_api/site endpoint,
+configured library GUID, source web URL, SPFx user email and Entra user GUID.
+Values are validated and encoded. Site lookup is cached per service and retried
+after request failures. No launch URL or identity is logged or persisted.
+
+The user must click the ready link. No synthetic click, asynchronous launch,
+success inference, timer, focus detection, download, or automatic fallback tab is
+used. The browser may prompt to open OneDrive; the app does not accept the prompt.
+The workspace stays mounted. OneDrive must be signed into the work account with
+Files On-Demand and a default PDF editor. Missing platform/identity/file metadata
+leaves Edit in SharePoint available with an explanation. Resize hides the PDF
+launcher at <=1,024px, then resolves it again on returning to desktop width.
+Existing Office links, previews and native library fallback remain unchanged.
+
+This is a pilot of an established OneDrive protocol pattern used by PnP, not a
+formally documented stable SPFx launch API. No Graph permission, dependency,
+schema, default-app or device configuration changes are made. Reference:
+https://github.com/microsoft-search/pnp-modern-search/pull/4948
+
+Live acceptance gate (not completed locally): install 1.4.0.0 on the isolated test
+site; enable only its page instances; open a disposable PDF in Edge and Chrome,
+edit/save the original in the default editor, wait for OneDrive sync, and verify
+contents and a new version in SharePoint. Test cancelling the protocol prompt and
+unavailable OneDrive; the preview must remain usable and Edit in SharePoint must
+still work. Browser prompts and desktop sync cannot be proven by mocked tests.
+Disable the property to roll back the pilot. Do not enable production until the
+full launch-and-save-back sequence passes.
+
+## Version 1.4.1: preview controls cleanup
+
+Removed Edit in SharePoint from the preview action row and removed both the PDF
+pilot prerequisite paragraph and the default-app editing instruction paragraph.
+The embedded workspace link now reads Open full page workspace. Open in new tab,
+PDF/Office Open in app, preview rendering and actual failure explanations remain.
+Missing PDF-launch prerequisites now point to Open in new tab instead of the removed
+action. The default-off pilot setting is unchanged. Download remains absent.
+
+Release npm 1.4.1 / package 1.4.1.0. Install the updated package and refresh the test
+page. No schema, app-launch protocol or permissions changes were made.
+
+## Version 1.4.2: theme-matched control focus
+
+Replaced the shared orange keyboard-focus outline with #363F59, using the scoped
+--focusRing token. Search fields, dropdowns, text inputs, buttons and links share
+this theme-matched focus treatment. The existing white focus outline within the
+dark job header remains for contrast. Focus remains visible with a 3px outline
+and 3px offset. Native dropdown popup selection colors remain browser/OS managed;
+no custom dropdown or SharePoint-wide CSS override was introduced.
+
+Release npm 1.4.2 / package 1.4.2.0. No data, schemas or launch behavior changed.
+
+## Version 1.5.0: choice badges and Home Status editing
+
+Status badges use distinct light backgrounds, dark text and decorative local SVG
+icons, shared by Home rows/cards and the workspace header. Document Type uses the
+same badge component, keeping its existing files-only Save/Cancel editor. Unknown
+or blank choices display neutral badges; live SharePoint choices remain authoritative.
+Badge text contrasts meet 4.5:1; keyboard focus retains the #363F59 treatment.
+
+On Home, authorized desktop users click the Status badge to select a value, then
+Save or Cancel. Metadata for the Status field is fetched separately and cached,
+shared with workspace metadata so Home does not load unrelated field metadata.
+The status-only service verifies a current parent job, fresh edit permission,
+field constraints and the original ETag, then MERGEs only Status. Job Number is
+not needed for this parent-ID operation. Failed saves retain the draft.
+
+Home guards dirty drafts before switching rows, submitting search/filter changes,
+refreshing, opening a workspace or same-window navigation; saving blocks these
+transitions. Browser unload and owned Back/Forward navigation are protected.
+Narrow layouts preserve an active draft above the read-only cards with saving
+disabled. Automatic continuation pauses during editing and resumes afterward.
+Successful saves update the row in place and offer Refresh jobs. Even Complete
+rows remain until refresh reapplies server filters/sorting. Saved rows are retained
+against older duplicate rows arriving from an already in-flight continuation.
+
+Existing workspace Edit job still edits Status; the header has no new inline editor.
+Native links opened in another tab keep their normal behavior. No schema changes,
+dependencies or device settings are introduced. Release npm 1.5.0 / package 1.5.0.0.
+Validate the package on the isolated test site: desktop permissions, inline saves,
+version conflicts, required/optional choices, completed filtering, draft resizing,
+keyboard navigation, actual metadata and workspace Document Type editing before
+production rollout. Local browser checks use synthetic data, not live writes.
+Validation: all 85 automated tests, TypeScript, lint and production packaging passed. Local browser checks passed; authenticated SharePoint validation is pending.

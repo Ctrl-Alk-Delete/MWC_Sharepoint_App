@@ -25,6 +25,7 @@
     "properties": {
       "mode": "home",
       "enableEditing": false,
+      "enablePdfAppPilot": false,
       "configuration": ""
     }
   }]

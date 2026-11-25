@@ -15,8 +15,8 @@ export function useReadOnly(): boolean {
   }, []);
   return readonly;
 }
-export function usePage<T extends { Id: number }>(loader: (next?: string) => Promise<Page<T>>): {
-  items: T[]; loading: boolean; error: string; next?: string; more: () => Promise<void>; reload: () => void;
+export function usePage<T extends { Id: number }>(loader: (next?: string) => Promise<Page<T>>, automatic?: { limit: number; paused: boolean }): {
+  items: T[]; loading: boolean; error: string; next?: string; more: () => Promise<void>; reload: () => void; update: (item: T) => void;
 } {
   const [items, setItems] = React.useState<T[]>([]);
   const [next, setNext] = React.useState<string>();
@@ -25,12 +25,16 @@ export function usePage<T extends { Id: number }>(loader: (next?: string) => Pro
   const [revision, setRevision] = React.useState(0);
   const generation = React.useRef(0);
   const lock = React.useRef(false);
+  const received = React.useRef(0);
+  const savedItems = React.useRef(new Map<number, T>());
   const unlock = (): void => { lock.current = false; };
   React.useEffect(() => {
     const current = ++generation.current;
+    received.current = 0;
+    savedItems.current.clear();
     lock.current = true; setLoading(true); setError(''); setItems([]); setNext(undefined);
     loader().then(page => {
-      if (current === generation.current) { setItems(page.items); setNext(page.next); }
+      if (current === generation.current) { received.current = page.items.length; setItems(Array.from(new Map(page.items.map(item => [item.Id, item])).values())); setNext(page.next); }
     }).catch(error => { if (current === generation.current) setError(message(error)); })
       .finally(() => { if (current === generation.current) { setLoading(false); unlock(); } });
     return () => { generation.current++; };
@@ -42,21 +46,26 @@ export function usePage<T extends { Id: number }>(loader: (next?: string) => Pro
     try {
       const page = await loader(next);
       if (current === generation.current) {
-        setItems(previous => Array.from(new Map(previous.concat(page.items).map(item => [item.Id, item] as const)).values()));
+        received.current += page.items.length;
+        setItems(previous => Array.from(new Map(previous.concat(page.items).map(item => [item.Id, savedItems.current.get(item.Id) || item] as const)).values()));
         setNext(page.next);
       }
     } catch (error) { if (current === generation.current) setError(message(error)); }
     finally { if (current === generation.current) { setLoading(false); unlock(); } }
   };
-  return { items, next, loading, error, more, reload: () => setRevision(value => value + 1) };
+  React.useEffect(() => {
+    if (automatic && !automatic.paused && received.current < automatic.limit && next && !loading && !error) more().catch(() => undefined);
+  });
+  return { items, next, loading, error, more, reload: () => setRevision(value => value + 1),
+    update: item => { savedItems.current.set(item.Id, item); setItems(previous => previous.map(current => current.Id === item.Id ? item : current)); } };
 }
 export function dateLabel(value?: string): string {
   return value ? new Date(value).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }) : 'Not scheduled';
 }
-export function PageFooter({ loading, next, more, error, reload }: {
-  loading: boolean; next?: string; more: () => Promise<void>; error: string; reload: () => void;
+export function PageFooter({ loading, next, more, error, reload, items }: {
+  loading: boolean; next?: string; more: () => Promise<void>; error: string; reload: () => void; items?: unknown[];
 }): React.ReactElement {
-  return <div className="pageFooter">{loading && <span role="status">Loading…</span>}<ErrorMessage error={error} />
+  return <div className="pageFooter">{loading && <span role="status">{items?.length ? 'Loading more…' : 'Loading…'}</span>}<ErrorMessage error={error} />
     {error && !next && <button type="button" onClick={reload} disabled={loading}>Retry loading</button>}
     {next && <button type="button" onClick={more} disabled={loading}>{error ? 'Retry load more' : 'Load more'}</button>}</div>;
 }
