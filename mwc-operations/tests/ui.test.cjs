@@ -553,3 +553,187 @@ test('an in-flight continuation cannot overwrite a saved Status with its older d
   await React.act(async () => finish({ items: [job] })); await flush();
   assert.match(statusButton().textContent, /5 Complete/); assert.equal(container.querySelectorAll('.jobLink').length, 1);
 });
+
+test('mobile removes layout and PDF pilot notices while retaining preview alternatives', async () => {
+  media.matches = true;
+  await mount({ service: { ...service, fileActions: async () => ({ browserUrl: config.siteUrl + '/view', pdfAppMessage: 'PDF app launching is available on Windows above 1,024 pixels. Use Open in new tab.' }) } });
+  assert.doesNotMatch(container.textContent, /Read-only layout|Existing SharePoint links retain/);
+  await click(button('Plan.pdf'));
+  assert.doesNotMatch(container.textContent, /PDF app launching/);
+  assert.match(container.textContent, /Open in new tab|embedded preview is unavailable/);
+});
+test('Document Type badge remains editable without pencil decoration', async () => {
+  await mount(); const edit = container.querySelector('[aria-label="Edit Document Type for Plan.pdf"]');
+  assert.ok(edit); assert.doesNotMatch(edit.textContent, /✎/); await click(edit); assert.ok(container.querySelector('#documentType-11'));
+});
+test('right-click, Actions and keyboard share the same menu with focus return', async () => {
+  await mount(); const actions = container.querySelector('[aria-label="File actions for Plan.pdf"]');
+  const options = () => [...container.querySelectorAll('[role=menuitem]')].map(node => node.textContent);
+  await click(actions); assert.deepEqual(options(), ['Rename', 'Delete']);
+  assert.equal(document.activeElement.textContent, 'Rename'); assert.equal(button('Delete').disabled, true);
+  const key = async (node, key, shiftKey = false) => React.act(async () => node.dispatchEvent(new window.KeyboardEvent('keydown', { key, shiftKey, bubbles: true })));
+  await key(document.activeElement, 'Escape'); assert.equal(container.querySelector('[role=menu]'), null); assert.equal(document.activeElement, actions);
+  await React.act(async () => actions.closest('tr').dispatchEvent(new window.MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 9999, clientY: 9999 })));
+  assert.deepEqual(options(), ['Rename', 'Delete']); assert.ok(parseFloat(container.querySelector('[role=menu]').style.left) <= window.innerWidth - 8);
+  await key(document.activeElement, 'Escape'); await key(actions, 'F10', true); assert.deepEqual(options(), ['Rename', 'Delete']);
+  await React.act(async () => document.body.dispatchEvent(new window.Event('pointerdown', { bubbles: true })));
+  assert.equal(container.querySelector('[role=menu]'), null); await click(button('Plan.pdf')); assert.ok(container.querySelector('iframe'));
+});
+test('mobile file menus disable mutations', async () => {
+  await mount(); await resize(true); await click(button('Actions'));
+  assert.ok([...container.querySelectorAll('[role=menuitem]')].every(node => node.disabled));
+  await resize(false); await click(button('Actions')); assert.equal(button('Rename').disabled, false);
+});
+test('rename preserves extension, refreshes current folder and restores focus', async () => {
+  let file = { Id: 11, FileLeafRef: 'Plan.pdf', FileRef: job.FileRef + '/Plan.pdf', FSObjType: 0, EffectiveBasePermissions: { High: '0', Low: '15' } };
+  let saved;
+  await mount({ service: { ...service, documents: async () => ({ items: [{ ...file }] }), renameFile: async (_job, original, base) => { saved = [original.Id, base]; file = { ...file, FileLeafRef: base + '.pdf', FileRef: job.FileRef + '/' + base + '.pdf' }; return file; } } });
+  await click(button('Actions')); await click(button('Rename')); assert.match(container.textContent, /Extension: .pdf/);
+  await input(container.querySelector('.editForm input'), 'Updated'); await click(button('Save filename'));
+  assert.deepEqual(saved, [11, 'Updated']); assert.ok(button('Updated.pdf')); assert.match(container.textContent, /File renamed/);
+  assert.equal(document.activeElement.getAttribute('aria-label'), 'File actions for Updated.pdf');
+});
+test('delete confirms filename, supports cancel and refreshes after recycling', async () => {
+  let deleted = false;
+  await mount({ service: { ...service, documents: async () => ({ items: deleted ? [] : [{ Id: 11, FileLeafRef: 'Plan.pdf', FileRef: job.FileRef + '/Plan.pdf', FSObjType: 0, EffectiveBasePermissions: { High: '0', Low: '15' } }] }), recycleFile: async () => { deleted = true; } } });
+  await click(button('Actions')); await click(button('Delete')); assert.equal(deleted, false);
+  assert.match(container.querySelector('.editForm').textContent, /Plan.pdf/); await click(button('Cancel')); assert.equal(deleted, false);
+  await click(button('Actions')); await click(button('Delete')); await click(button('Move to recycle bin'));
+  assert.equal(deleted, true); assert.match(container.textContent, /File moved to the SharePoint recycle bin/);
+  assert.equal(button('Plan.pdf'), undefined); assert.equal(document.activeElement.id, 'filesHeading');
+});
+test('rename failure retains draft, resizing blocks saves and cancel protects changes', async () => {
+  await mount({ service: { ...service, renameFile: async () => { throw new Error('A file with that name already exists.'); } } });
+  await click(button('Actions')); await click(button('Rename')); await input(container.querySelector('.editForm input'), 'Retained'); await click(button('Save filename'));
+  assert.match(container.textContent, /already exists/); assert.equal(container.querySelector('.editForm input').value, 'Retained');
+  await resize(true); assert.equal(button('Save filename'), undefined); assert.equal(container.querySelector('.editForm input').value, 'Retained');
+  await resize(false); await click(button('Cancel')); assert.match(container.textContent, /Discard the filename change/);
+  await click(button('Keep editing')); assert.equal(container.querySelector('.editForm input').value, 'Retained');
+  await click(button('Cancel')); await click(button('Discard changes')); assert.ok(button('Actions'));
+});
+test('rename uses embedded draft guard and blocks workspace close during save', async () => {
+  let resolveSave;
+  await openOverlay({ service: { ...service, renameFile: () => new Promise(resolve => { resolveSave = resolve; }) } });
+  await click(button('Actions')); await click(button('Rename')); await input(container.querySelector('.editForm input'), 'Changed');
+  await click(button('Close workspace')); assert.ok(button('Keep editing')); await click(button('Keep editing'));
+  await click(button('Save filename')); assert.equal(button('Close workspace').disabled, true); assert.equal(button('Cancel').disabled, true);
+  await React.act(async () => resolveSave({})); await flush(); assert.equal(button('Close workspace').disabled, false);
+});
+
+test('editing setting and file permissions disable commands and folders keep native context behavior', async () => {
+  await mount({ editingEnabled: false }); await click(button('Actions'));
+  assert.ok([...container.querySelectorAll('[role=menuitem]')].every(node => node.disabled));
+  await React.act(async () => document.activeElement.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
+  const folderEvent = new window.MouseEvent('contextmenu', { bubbles: true, cancelable: true });
+  await React.act(async () => button('Drawings →').dispatchEvent(folderEvent));
+  assert.equal(folderEvent.defaultPrevented, false); assert.equal(container.querySelector('[role=menu]'), null);
+});
+test('read-only file permissions disable both menu commands', async () => {
+  await mount({ service: { ...service, documents: async () => ({ items: [{ Id: 11, FileLeafRef: 'Plan.pdf', FileRef: job.FileRef + '/Plan.pdf', FSObjType: 0, EffectiveBasePermissions: { High: '0', Low: '1' } }] }) } });
+  await click(button('Actions')); assert.ok([...container.querySelectorAll('[role=menuitem]')].every(node => node.disabled));
+});
+test('menu navigation skips unavailable commands and guards an existing Document Type draft', async () => {
+  await mount(); await click(container.querySelector('[aria-label="Edit Document Type for Plan.pdf"]'));
+  await React.act(async () => { const select = container.querySelector('#documentType-11'); select.value = 'Photos'; select.dispatchEvent(new window.Event('change', { bubbles: true })); });
+  await click(button('Actions')); assert.equal(container.querySelector('[role=menu]'), null);
+  await click(button('Keep editing')); assert.equal(container.querySelector('#documentType-11').value, 'Photos');
+  await click(button('Actions')); await click(button('Discard changes')); assert.ok(container.querySelector('[role=menu]'));
+  await React.act(async () => document.activeElement.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })));
+  assert.equal(document.activeElement.textContent, 'Rename');
+});
+test('failed recycle retains confirmation and does not refresh or repeat the request', async () => {
+  let attempts = 0;
+  await mount({ service: { ...service, documents: async () => ({ items: [{ Id: 11, FileLeafRef: 'Plan.pdf', FileRef: job.FileRef + '/Plan.pdf', FSObjType: 0, EffectiveBasePermissions: { High: '0', Low: '15' } }] }), recycleFile: async () => { attempts++; throw new Error('Permission denied.'); } } });
+  await click(button('Actions')); await click(button('Delete')); await click(button('Move to recycle bin'));
+  assert.equal(attempts, 1); assert.match(container.querySelector('.editForm').textContent, /Permission denied/); assert.ok(button('Cancel'));
+});
+
+test('production CSS Modules apply fixed positioning to the rendered file menu', async () => {
+  const path = require('node:path');
+  const os = require('node:os');
+  const webpack = require('webpack');
+  const sass = require('sass-embedded');
+  const temporary = fs.mkdtempSync(path.join(os.tmpdir(), 'mwc-menu-css-'));
+  try {
+    // Unlike preview/loader.cjs, keep CSS Modules enabled as in the SPFx bundle.
+    const source = path.resolve(__dirname, '../src/webparts/operations/components/Operations.module.scss');
+    const compiled = await sass.compileAsync(source);
+    const entry = path.join(temporary, 'Operations.module.css');
+    fs.writeFileSync(entry, compiled.css);
+    await new Promise((resolve, reject) => {
+      const compiler = webpack({
+        mode: 'production', entry,
+        output: { path: temporary, filename: 'styles.cjs', library: { type: 'commonjs2' } },
+        module: { rules: [{ test: /\.css$/, use: [{ loader: require.resolve('css-loader'), options: { esModule: false, modules: { namedExport: false } } }] }] }
+      });
+      compiler.run((error, stats) => compiler.close(closeError => {
+        if (error || closeError || stats?.hasErrors()) reject(error || closeError || new Error(stats.toString({ all: false, errors: true })));
+        else resolve();
+      }));
+    });
+    const styles = require(path.join(temporary, 'styles.cjs'));
+    await mount();
+    container.querySelector('main').className = styles.locals.operations;
+    const sheet = document.createElement('style'); sheet.textContent = styles.toString(); document.head.appendChild(sheet);
+    try {
+      await click(button('Actions'));
+      const menu = container.querySelector('[role=menu]');
+      assert.equal(window.getComputedStyle(menu).position, 'fixed');
+      assert.equal(window.getComputedStyle(menu).zIndex, '100');
+      assert.equal(window.getComputedStyle(menu.querySelector('button')).display, 'block');
+      assert.equal(container.querySelector('main').contains(menu), true);
+    } finally { sheet.remove(); }
+  } finally { fs.rmSync(temporary, { recursive: true, force: true }); }
+});
+
+for (const device of [
+  { name: 'iPhone', userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)', platform: 'iPhone', maxTouchPoints: 5, narrow: true },
+  { name: 'Android phone', userAgent: 'Mozilla/5.0 (Linux; Android 15; Pixel 9)', platform: 'Linux armv8l', maxTouchPoints: 5, narrow: true },
+  { name: 'wide iPad in desktop mode', userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X)', platform: 'MacIntel', maxTouchPoints: 5, narrow: false },
+  { name: 'wide Android tablet', userAgent: 'Mozilla/5.0 (Linux; Android 15; Tablet)', platform: 'Linux armv8l', maxTouchPoints: 5, narrow: false }
+]) test(`${device.name} PDF action opens original HTTPS file outside the iframe`, async () => {
+  const descriptors = Object.fromEntries(['userAgent', 'platform', 'maxTouchPoints'].map(key => [key, Object.getOwnPropertyDescriptor(navigator, key)]));
+  try {
+    for (const key of Object.keys(descriptors)) Object.defineProperty(navigator, key, { value: device[key], configurable: true });
+    media.matches = device.narrow;
+    const fileUrl = config.siteUrl + '/Active%20Projects/Test%20Library/Plan.pdf';
+    await openOverlay({ editingEnabled: false, service: { ...service, fileActions: async () => ({ fileUrl, browserUrl: config.siteUrl + '/view', previewUrl: config.siteUrl + '/_layouts/15/embed.aspx?UniqueId=sample' }) } });
+    await click(button('Plan.pdf'));
+    const link = [...container.querySelectorAll('.fileActions a')].find(node => node.textContent === 'Open file');
+    assert.ok(link); assert.equal(link.href, fileUrl);
+    assert.equal([...container.querySelectorAll('.fileActions a')].some(node => /^intent:/.test(node.href)), false);
+    assert.doesNotMatch(container.querySelector('.fileActions').textContent, /Copilot|OneDrive/);
+    assert.equal(link.target, '_blank'); assert.equal(link.getAttribute('data-interception'), 'off');
+    assert.match(link.rel, /noopener/); assert.equal(link.hasAttribute('download'), false);
+    assert.ok(container.querySelector('iframe')); assert.match(container.textContent, /Open in new tab/);
+    assert.equal([...container.querySelectorAll('.fileActions a')].some(node => /^odopen:/.test(node.href)), false);
+    await resize(!device.narrow); assert.equal(link.isConnected, true);
+  } finally {
+    for (const [key, descriptor] of Object.entries(descriptors)) { if (descriptor) Object.defineProperty(navigator, key, descriptor); else delete navigator[key]; }
+  }
+});
+test('narrow desktop PDFs retain existing actions without mobile PDF link', async () => {
+  const descriptors = Object.fromEntries(['userAgent', 'platform', 'maxTouchPoints'].map(key => [key, Object.getOwnPropertyDescriptor(navigator, key)]));
+  try {
+    Object.defineProperty(navigator, 'userAgent', { value: 'Desktop', configurable: true });
+    Object.defineProperty(navigator, 'platform', { value: 'Win32', configurable: true });
+    Object.defineProperty(navigator, 'maxTouchPoints', { value: 10, configurable: true });
+    media.matches = true;
+    await mount({ service: { ...service, fileActions: async () => ({ fileUrl: config.siteUrl + '/Plan.pdf', browserUrl: config.siteUrl + '/view' }) } });
+    await click(button('Plan.pdf')); assert.equal([...container.querySelectorAll('.fileActions a')].some(node => /^(Open file|Open in M365 Copilot)$/.test(node.textContent)), false);
+  } finally {
+    for (const [key, descriptor] of Object.entries(descriptors)) { if (descriptor) Object.defineProperty(navigator, key, descriptor); else delete navigator[key]; }
+  }
+});
+test('mobile Office files keep their Office action without the PDF Open file action', async () => {
+  const descriptor = Object.getOwnPropertyDescriptor(navigator, 'userAgent');
+  Object.defineProperty(navigator, 'userAgent', { value: 'Mozilla/5.0 (Linux; Android 15)', configurable: true });
+  try {
+    const file = { Id: 11, FileLeafRef: 'Estimate.xlsx', FileRef: job.FileRef + '/Estimate.xlsx', FSObjType: 0 };
+    await mount({ service: { ...service, documents: async () => ({ items: [file] }), fileActions: async () => ({ fileUrl: config.siteUrl + '/Estimate.xlsx', browserUrl: config.siteUrl + '/view', appUrl: 'ms-excel:ofv|u|https://midwestwc.sharepoint.com/Estimate.xlsx' }) } });
+    await click(button('Estimate.xlsx'));
+    const links = [...container.querySelectorAll('.fileActions a')];
+    assert.equal(links.some(node => node.textContent === 'Open file'), false);
+    assert.ok(links.some(node => node.textContent === 'Open in app' && node.href.startsWith('ms-excel:')));
+  } finally { if (descriptor) Object.defineProperty(navigator, 'userAgent', descriptor); else delete navigator.userAgent; }
+});

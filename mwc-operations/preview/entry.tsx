@@ -3,9 +3,10 @@ import * as React from 'react';
 import { createRoot } from 'react-dom/client';
 import Operations from '../src/webparts/operations/components/Operations';
 import { defaultConfig } from '../src/webparts/operations/data/defaultConfig';
-import type { Job, JobNote, OperationsData } from '../src/webparts/operations/data/models';
+import { renamedFileName } from '../src/webparts/operations/data/rules';
+import type { DocumentItem, Job, JobNote, OperationsData } from '../src/webparts/operations/data/models';
 
-const permissions = { High: '0', Low: '7' };
+const permissions = { High: '0', Low: '15' };
 const names = ['Northside Library — Reception & Casework', 'Oak Park Medical Center', 'West Loop Office Renovation', 'Cedar Grove Community Center'];
 const jobs: Job[] = names.map((name, index) => ({
   Id: index + 1, Job_x0020_Number: `00${127 + index}`, Job_x0020_Name: name,
@@ -18,17 +19,20 @@ const jobs: Job[] = names.map((name, index) => ({
   'odata.etag': '"1"'
 }));
 const notes: JobNote[] = [{ Id: 1, JobNumber: '00127', Note: 'Confirm access with the superintendent before the site visit.', Resolution: '', Hide: false, EffectiveBasePermissions: permissions }];
+const folders = new Map<string, DocumentItem[]>();
 const service: OperationsData = {
   statusMetadata: async () => ({ choices: ['0 Recurring', '1 Drafting', '2 Out For Review', '2.1 Revise & Resubmit', '3 Need To Measure', '4 Production', '5 Complete'], required: false, readOnly: false }),
   saveJobStatus: async (job, status) => { const current = jobs.find(item => item.Id === job.Id)!; current.Status = status; return { ...current }; },
   jobs: async (search, completed) => ({ items: jobs.filter(job => (completed || job.Status !== '5 Complete') && (!search || job.Job_x0020_Number === search || job.Job_x0020_Name!.toLowerCase().startsWith(search.toLowerCase()))) }),
   job: async id => { const job = jobs.find(job => job.Id === id); if (!job) throw new Error('Preview job not found.'); return { ...job }; },
-  documents: async (_job, folder) => ({ items: folder.endsWith('/Drawings') ? [] : [
+  documents: async (_job, folder) => { if (!folders.has(folder)) folders.set(folder, folder.endsWith('/Drawings') ? [] : [
     { Id: 30, FileLeafRef: 'Drawings', FileRef: `${folder}/Drawings`, FSObjType: 1 },
     { Id: 31, FileLeafRef: 'Approved shop drawings.pdf', FileRef: `${folder}/Approved shop drawings.pdf`, FSObjType: 0, EffectiveBasePermissions: permissions, 'odata.etag': '"1"', Modified: '2026-11-16T15:00:00Z' },
     { Id: 32, FileLeafRef: 'Field measurements.xlsx', FileRef: `${folder}/Field measurements.xlsx`, FSObjType: 0, EffectiveBasePermissions: permissions, 'odata.etag': '"1"', Modified: '2026-11-17T15:00:00Z' }
-  ] }),
-  fileActions: async (_job, file) => ({ browserUrl: '#preview', sharePointUrl: '#preview', previewUrl: file.FileLeafRef.endsWith('.pdf') ? '/sample-preview.pdf' : undefined, appUrl: file.FileLeafRef.endsWith('.xlsx') ? 'ms-excel:ofv|u|https://example.com/preview.xlsx' : undefined }),
+  ]); return { items: folders.get(folder)!.slice().sort((a, b) => b.FSObjType - a.FSObjType || a.FileLeafRef.localeCompare(b.FileLeafRef)) }; },
+  renameFile: async (_job, file, base) => { const items = folders.get(file.FileRef.slice(0, file.FileRef.lastIndexOf('/')))!; const name = renamedFileName(file.FileLeafRef, base); if (items.some(item => item.Id !== file.Id && item.FileLeafRef.toLowerCase() === name.toLowerCase())) throw new Error('A file with that name already exists.'); const current = items.find(item => item.Id === file.Id)!; Object.assign(current, { FileLeafRef: name, FileRef: file.FileRef.slice(0, file.FileRef.lastIndexOf('/') + 1) + name, Modified: new Date().toISOString() }); return { ...current }; },
+  recycleFile: async (_job, file) => { const folder = file.FileRef.slice(0, file.FileRef.lastIndexOf('/')); folders.set(folder, folders.get(folder)!.filter(item => item.Id !== file.Id)); },
+  fileActions: async (_job, file) => ({ fileUrl: '/sample-preview.pdf', browserUrl: '#preview', sharePointUrl: '#preview', previewUrl: file.FileLeafRef.endsWith('.pdf') ? '/sample-preview.pdf' : undefined, appUrl: file.FileLeafRef.endsWith('.xlsx') ? 'ms-excel:ofv|u|https://example.com/preview.xlsx' : undefined }),
   notes: async number => ({ items: notes.filter(note => note.JobNumber === number) }),
   metadata: async () => ({ statuses: ['0 Recurring', '1 Drafting', '2 Out For Review', '2.1 Revise & Resubmit', '3 Need To Measure', '4 Production', '5 Complete'], drafters: ['Ryan M', 'Anthony D', 'Nick K', 'Not Assigned', 'Ryan W'], notesPermissions: permissions, documentType: { choices: ['Architectural Drawings', 'Approved Shop Drawings', 'Photos'], required: false, readOnly: false, fillIn: false } }),
   saveDocumentType: async (_job, file, value) => ({ ...file, Document_x0020_Type: value, Modified: new Date().toISOString(), 'odata.etag': '"2"' }),

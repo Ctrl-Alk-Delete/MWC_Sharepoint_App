@@ -495,3 +495,193 @@ version conflicts, required/optional choices, completed filtering, draft resizin
 keyboard navigation, actual metadata and workspace Document Type editing before
 production rollout. Local browser checks use synthetic data, not live writes.
 Validation: all 85 automated tests, TypeScript, lint and production packaging passed. Local browser checks passed; authenticated SharePoint validation is pending.
+
+## Version 1.6.0: file menus and mobile notice cleanup
+
+Document Type badges remain editable without the adjacent pencil. Mobile no longer
+shows the read-only layout banner or PDF app-launch explanatory text. Editing
+restrictions, actual preview failure messages, new-tab viewing, Office app links,
+and the default-off Windows PDF pilot remain in place.
+
+A file's Actions button, right-click, and keyboard context-menu command open the
+same Rename/Delete menu. Filename clicks still open preview. Folder context menus
+are unchanged. Commands require desktop editing and the file's corresponding edit
+or delete permission; unavailable commands are disabled. Rename preserves the
+existing extension (extensionless files stay extensionless), validates names, and
+MERGEs only FileLeafRef. Delete confirms the filename before using SharePoint's
+conditional list-item DELETE, which recycles recyclable items. Neither operation
+uses wildcard versions, replacement flags, permanent-delete APIs or automatic retries.
+Both revalidate the parent, current file path/type, permissions and original ETag.
+
+Forms share workspace draft/busy protection, retain failed rename drafts and
+block saves after narrow resizing. Successful operations reload the current
+folder, reset its paging to restore server ordering, announce completion and
+restore focus to the file action button or Documents heading if the file is gone.
+The preview harness stores synthetic renames/removals in memory only.
+
+Release npm **1.6.0** / package **1.6.0.0**. No schema or environment changes.
+Install on the isolated SharePoint test site before rollout. Verify real rename,
+name collisions, permission loss, locked/checked-out files, ETag conflicts,
+recycling and recovery from the recycle bin (including applicable retention
+policies), nested folders, keyboard menus, embedded/standalone presentation and
+mobile restrictions. Local fixtures cannot establish tenant recycle behavior or
+policy enforcement. This revision does not deploy or modify live SharePoint files.
+
+Mobile PDF app launching remains a separate investigation. The Windows OneDrive
+protocol is not enabled for iOS/Android. Establish a supported handoff that opens
+the original SharePoint PDF, handles the work account, and saves back without
+creating a detached copy. Validate on real iOS and Android devices with installed
+and missing apps, cancelled prompts and expired sessions. Until that path is
+validated, mobile retains Open in new tab. Relevant vendor documentation:
+[OneDrive mobile PDF features](https://learn.microsoft.com/en-us/sharepoint/onedrive-pdf-features)
+and [OneDrive link limitations](https://support.microsoft.com/en-us/onedrive/why-don-t-all-links-that-people-share-with-me-open-in-the-onedrive-app).
+
+Validation: all **102 automated tests** passed using Node 26.13.1 / npm 11.20.0.
+TypeScript, lint and production packaging passed. Local browser checks confirmed
+Actions/right-click parity, extension-preserving rename, refreshed ordering,
+recycle confirmation/removal and focus restoration with synthetic data.
+Authenticated SharePoint integration and recycle-bin recovery remain pending.
+
+## Version 1.6.1: context-menu CSS scoping fix
+
+The file menu styles now sit inside the existing `:global` block under the scoped
+Operations wrapper. Previously CSS Modules renamed `.fileContextMenu`, while the
+component rendered the literal class, so the production menu lost its fixed
+positioning and appeared after the files. The local preview stripped `:global`
+and did not expose that mismatch. Cursor/button anchoring, viewport clamping and
+Rename/Delete behavior are unchanged.
+
+A regression test compiles the actual Sass through CSS Modules using webpack and
+css-loader, then checks computed styles on the actual rendered menu. It failed
+before the fix and passes afterward. All **103 tests**, TypeScript, lint and
+production packaging passed with the pinned toolchain. The packaged JavaScript
+was also checked for the correctly scoped, fixed-position menu selector. Local
+browser checks verified cursor and Actions-button placement in standalone and
+embedded workspaces, right-edge clamping, and dismissal after scrolling.
+
+Release npm **1.6.1** / package **1.6.1.0**. Replace the package in the approved
+test catalog, update the installed app where offered and refresh the page before
+checking both workspace modes. No live deployment or authenticated SharePoint
+validation was performed.
+
+## Version 1.7.0: mobile PDF original-file link
+
+PDF previews now offer **Open file** on iOS/iPadOS and Android, including wide
+Android tablets and iPads using a desktop user agent. Device-family detection is
+independent of the 1,024px custom-editing breakpoint. Narrow desktop windows do
+not acquire the mobile action. Existing Office actions and the default-off Windows
+PDF protocol pilot remain unchanged, as do the mobile editing restrictions.
+
+The service returns `FileActions.fileUrl`, an HTTPS URL encoded from the freshly
+verified original FileRef within the job. Open file is an ordinary user-clicked
+link with `target="_blank"`, `rel="noopener noreferrer"` and SharePoint interception
+disabled. It opens outside the iframe without download/browser-forcing parameters,
+a custom scheme, sharing-link creation, or permission changes. Embedded previews
+and Open in new tab retain their existing viewer URLs. The synthetic preview uses
+its local sample PDF for this action.
+
+This reproduces the URL-based approach of the user's working Power Apps formula,
+`Launch(ThisItem.'Link to item')`. It does not reproduce the Power Apps native
+player itself or guarantee browser-to-app routing. App selection and authentication
+remain with the phone/browser. No app-open or save success is inferred.
+
+Release npm **1.7.0** / package **1.7.0.0**. No schema, permissions or environment
+configuration changes. Before rollout, install on the isolated SharePoint test
+site and compare fileUrl with the actual Power Apps Link to item for the same
+PDF. On real iOS Safari and Android Chrome, plus the mobile host used for Operations,
+verify opening that exact file in OneDrive/Microsoft 365, an edit saved back to
+the original file, and its expected SharePoint version. Include wide tablets,
+missing apps, wrong/expired accounts, cancelled prompts, and browser fallback.
+Keep the neutral Open file label until that device testing establishes the routing.
+Local tests cannot prove an installed app handoff or save-back; those checks remain
+pending. No live deployment was performed.
+
+Validation: **111 automated tests** passed, including iPhone/Android phone,
+wide Android tablet, desktop-mode iPad, narrow desktop exclusion, Office action
+preservation, encoded original-file URLs and moved/out-of-job file rejection.
+TypeScript, lint and production packaging passed with Node 26.13.1. The packaged
+bundle was checked for the new action. Real-device routing, Link to item comparison
+and original-file save-back remain pending.
+
+## Version 1.8.0: Android OneDrive PDF handoff pilot
+
+Android PDF previews now offer **Open in OneDrive**, including wide Android tablets.
+The prepared anchor uses Chrome's documented Intent syntax with HTTPS, VIEW and
+`package=com.microsoft.skydrive`. It passes the freshly verified original PDF URL
+as Intent data and its encoded HTTPS address as `S.browser_fallback_url`. The
+filename path is encoded separately from Intent syntax; cross-tenant URLs,
+credentials, non-HTTPS URLs, non-PDF paths, query strings and fragments are rejected.
+No file copy, app installation, identity parameters, permission changes, or new
+Graph requests are introduced.
+
+The user must tap the link directly. It opts out of SharePoint router interception
+and has no new-tab target, timer, synthetic click, or app-open success inference.
+Chrome can fall back to the original HTTPS file if it cannot resolve the Intent;
+Open file and Open in new tab remain explicit alternatives. Browser fallback may
+leave the current page, with existing unsaved-draft unload protection still in
+place. iOS retains Open file; the Windows PDF pilot and Office app actions are
+unchanged. The Android action is independent of custom editing permissions and the
+Windows pilot property. The preview harness uses a synthetic example.com PDF
+Intent intercepted by its existing preview-only notice.
+
+Release npm **1.8.0** / package **1.8.0.0**. No page configuration or schema change.
+This is a handoff pilot: Chrome's Intent mechanism is documented, but a matching
+OneDrive browsable handler and the complete SharePoint file/save round-trip have
+not been verified on a physical Android device. Install on the isolated test site,
+then use Chrome on Android with OneDrive signed into the work account. Confirm
+that Open in OneDrive opens the exact disposable PDF, annotate/save it, and verify
+both its contents and a new version in SharePoint. Also test OneDrive missing,
+wrong/expired accounts, cancelled prompts, browser fallback, special filenames,
+phone/tablet layouts, embedded/standalone workspaces and the actual mobile host
+used for Operations. Other browsers/WebViews may handle Intent links differently.
+No live deployment or device-policy changes were performed.
+
+References: [Chrome Intent links](https://developer.chrome.com/docs/android/intents)
+and [Microsoft OneDrive Android package reference](https://learn.microsoft.com/en-us/sharepoint/deploy-on-windows).
+
+Validation: **114 automated tests**, TypeScript, lint and production packaging
+passed with Node 26.13.1. Tests cover Intent/fallback encoding, rejected unsafe
+URLs, verified-file resolution, Android phone/tablet action visibility, iOS
+exclusion, retained file/viewer links and Office behavior. The production package
+was inspected for the new action, package target and fallback. Physical-device
+launching and original-file save-back remain pending.
+
+## Version 1.8.1: Android PDF target changed to M365 Copilot
+
+The Android PDF action now reads **Open in M365 Copilot** and explicitly targets
+`com.microsoft.office.officehubrow` (the Microsoft 365/Office app, now listed as
+Microsoft Copilot) instead of OneDrive's `com.microsoft.skydrive`. The user reported
+that the OneDrive target produced “there are no apps that can open that file.”
+The same verified original PDF address, VIEW action, HTTPS scheme, and encoded
+browser fallback remain in place. iOS, Windows and Office-file behavior is unchanged.
+The preview fixture uses the shared builder and therefore receives the same change.
+
+Release npm **1.8.1** / package **1.8.1.0**. Replace the test-site package and update
+its installed app where offered, then refresh the page before testing. Install
+Microsoft 365 Copilot and sign into the work account. In Android Chrome, tap Open
+in M365 Copilot for a disposable PDF and verify the exact file opens and saves
+back with the expected SharePoint version. This package switch does not establish
+that the installed app exposes a matching browsable handler. Device launching and
+save-back remain unverified; no live deployment or device changes were performed.
+Package identity checked against the [Google Play listing](https://play.google.com/store/apps/details?id=com.microsoft.office.officehubrow).
+
+Validation: all **114 tests**, TypeScript, lint and production packaging passed.
+The packaged bundle was checked for the M365 Copilot label and package target,
+absence of the old OneDrive package target, and retained browser fallback.
+
+## Version 1.8.2: remove unsuccessful Android Copilot handoff
+
+Removed Open in M365 Copilot and its Android Intent builder, data-service URL
+property, preview fixture and obsolete Intent tests after the user reported the
+handoff did not work. The Android/iOS PDF controls retain Open file, Open in new
+tab and the embedded viewer. Existing Windows PDF and Office app actions remain.
+The mobile UI tests now verify that no Copilot/OneDrive action or Intent link is
+rendered. No schema, permissions or page configuration changes are required.
+
+Release npm **1.8.2** / package **1.8.2.0**. Update the installed SharePoint app
+with this package and refresh the page to remove the old action. This revision
+does not deploy or modify live SharePoint pages.
+
+Validation: all **111 tests**, TypeScript, lint and production packaging passed.
+The packaged bundle was checked for removal of the Copilot action and Android
+Intent fields, with the existing file/browser actions retained.

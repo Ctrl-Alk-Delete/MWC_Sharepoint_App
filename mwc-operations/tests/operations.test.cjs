@@ -16,13 +16,14 @@ const draft = { Job_x0020_Name: 'New name', Status: '1 Drafting', Drafter: 'Ryan
 const file = { Id: 11, FileLeafRef: 'Plan #2 100%.pdf', FileRef: job.FileRef + '/Plan #2 100%.pdf', FSObjType: 0, EffectiveBasePermissions: permissions, 'odata.etag': '"4"' };
 function fixture(options = {}) {
   const calls = [];
+  let renamed;
   const transport = { async request(url, method, headers, body) {
     const parsed = new URL(url); calls.push({ url: parsed, method, headers, body: body ? JSON.parse(body) : undefined });
     const reply = (value, status = 200) => ({ ok: status >= 200 && status < 300, status, json: async () => value });
     if (parsed.pathname.endsWith('/_api/site')) return reply({ Id: options.siteId || '12345678-1234-1234-1234-123456789abc' }, options.siteStatus || 200);
     if (parsed.searchParams.get('$select') === 'DefaultViewUrl') return reply({ DefaultViewUrl: config.jobsRoot + '/Forms/Folder Documents.aspx' });
     if (parsed.pathname.endsWith('/getWOPIFrameUrl(0)')) return reply({ value: options.wopi === undefined ? `${config.siteUrl}/_layouts/15/WopiFrame.aspx?sourcedoc=abc&action=view` : options.wopi }, options.viewerStatus || 200);
-    if (method === 'POST') return reply({}, options.writeStatus || 204);
+    if (method === 'POST') { if (body && JSON.parse(body).FileLeafRef) renamed = JSON.parse(body).FileLeafRef; return reply({}, options.writeStatus || 204); }
     if (parsed.pathname.includes('UTCToLocalTime')) return reply({ value: '2026-11-17T00:00:00' });
     if (parsed.pathname.includes('LocalTimeToUTC')) return reply({ value: '2026-11-18T06:00:00Z' });
     if (parsed.pathname.includes("getbyinternalnameortitle('Status')")) return reply({ Choices: ['1 Drafting', '5 Complete'], ...options.statusField });
@@ -34,7 +35,7 @@ function fixture(options = {}) {
       return reply({ EffectiveBasePermissions: options.permissions || permissions });
     }
     if (parsed.pathname.endsWith('/items(7)')) return reply({ ...job, ...options.job });
-    if (parsed.pathname.endsWith('/items(11)')) return reply({ ...file, ...options.file });
+    if (parsed.pathname.endsWith('/items(11)')) return reply({ ...file, ...options.file, ...(renamed ? { FileLeafRef: renamed, FileRef: job.FileRef + '/' + renamed } : {}) });
     if (parsed.searchParams.get('$select') === 'Id') return reply({ value: options.duplicates ? [{ Id: 7 }, { Id: 8 }] : [{ Id: 7 }] });
     return reply({ value: options.items || [job], 'odata.nextLink': options.next });
   } };
@@ -401,4 +402,97 @@ test('all badge text palettes meet normal-text contrast on their light surfaces'
   const palettes = [...css.matchAll(/\.tone-\w+ \{ background: #([a-f0-9]{6}); color: #([a-f0-9]{6});/g)];
   assert.equal(palettes.length, 11);
   for (const [, background, foreground] of palettes) assert.ok((luminance(background) + .05) / (luminance(foreground) + .05) >= 4.5, foreground);
+});
+
+
+test('file rename preserves extension and changes only FileLeafRef with original ETag', async () => {
+  const { service, calls } = fixture();
+  const saved = await service.renameFile(job, file, "New #100% O'Brien");
+  const writes = calls.filter(call => call.method === 'POST');
+  assert.equal(writes.length, 1);
+  assert.deepEqual(writes[0].body, { FileLeafRef: "New #100% O'Brien.pdf" });
+  assert.equal(writes[0].headers['IF-MATCH'], file['odata.etag']);
+  assert.equal(writes[0].headers['X-HTTP-Method'], 'MERGE');
+  assert.equal(saved.FileLeafRef, "New #100% O'Brien.pdf");
+});
+test('file delete uses conditional list-item DELETE for SharePoint recycling', async () => {
+  const { service, calls } = fixture({ file: { EffectiveBasePermissions: { High: '0', Low: '15' } } });
+  await service.recycleFile(job, file);
+  const writes = calls.filter(call => call.method === 'POST');
+  assert.equal(writes.length, 1);
+  assert.ok(writes[0].url.pathname.endsWith('/items(11)'));
+  assert.equal(writes[0].headers['X-HTTP-Method'], 'DELETE');
+  assert.equal(writes[0].headers['IF-MATCH'], file['odata.etag']);
+});
+test('rename and recycle reject stale files, moved files, folders, missing versions and permissions', async () => {
+  for (const method of ['renameFile', 'recycleFile']) {
+    for (const changes of [
+      { EffectiveBasePermissions: { High: '0', Low: '1' } }, { 'odata.etag': '"9"' },
+      { 'odata.etag': undefined }, { FSObjType: 1 }, { Id: 99 },
+      { FileRef: job.FileRef + '/Elsewhere.pdf' }, { FileRef: config.jobsRoot + '/Other/file.pdf' }
+    ]) {
+      const { service, calls } = fixture({ file: changes });
+      await assert.rejects(service[method](job, file, 'Changed'));
+      assert.ok(calls.every(call => call.method === 'GET'));
+    }
+    const mobile = fixture({ mobile: () => true });
+    await assert.rejects(mobile.service[method](job, file, 'Changed'), /1,024/);
+    assert.equal(mobile.calls.length, 0);
+    const movedJob = fixture({ job: { FileRef: config.jobsRoot + '/Moved' } });
+    await assert.rejects(movedJob.service[method](job, file, 'Changed'), /folder moved/);
+    assert.ok(movedJob.calls.every(call => call.method === 'GET'));
+    const folder = fixture();
+    await assert.rejects(folder.service[method](job, { ...file, FSObjType: 1 }, 'Changed'), /folder/);
+  }
+});
+test('file writes recheck desktop after reads and never repeat failed mutations', async () => {
+  for (const method of ['renameFile', 'recycleFile']) {
+    let checks = 0;
+    const changed = fixture({ mobile: () => ++checks > 1, file: { EffectiveBasePermissions: { High: '0', Low: '15' } } });
+    await assert.rejects(changed.service[method](job, file, 'Changed'), /1,024/);
+    assert.ok(changed.calls.every(call => call.method === 'GET'));
+    for (const status of [403, 409, 412, 429, 503]) {
+      const failed = fixture({ writeStatus: status, file: { EffectiveBasePermissions: { High: '0', Low: '15' } } });
+      await assert.rejects(failed.service[method](job, file, 'Changed'));
+      assert.equal(failed.calls.filter(call => call.method === 'POST').length, 1);
+    }
+  }
+});
+test('filename validation preserves extensions and rejects invalid or reserved names', () => {
+  assert.equal(rules.renamedFileName('Old.PDF', 'New'), 'New.PDF');
+  assert.equal(rules.renamedFileName('README', 'Guide'), 'Guide');
+  for (const name of ['', '  ', ' Leading', 'Trailing ', 'Trailing.', '../other', 'a/b', 'a\\b', 'a:b', 'a?b', 'a*b', 'CON', '~$temp', 'a'.repeat(256), 'a' + String.fromCharCode(0)]) {
+    assert.throws(() => rules.renamedFileName('Old.pdf', name));
+  }
+  assert.throws(() => rules.renamedFileName('README', 'Guide.pdf'), /extensionless/);
+  assert.throws(() => rules.renamedFileName('old.ini', 'desktop'));
+});
+
+test('mobile file link uses verified original path independently of the embedded viewer and PDF pilot', async () => {
+  const path = job.FileRef + "/Nested #100%/Plan ? O'Brien.pdf";
+  const nested = { ...file, FileRef: path, FileLeafRef: "Plan ? O'Brien.pdf" };
+  const { service, calls } = fixture({ file: nested, mobile: () => true });
+  const actions = await service.fileActions(job, nested);
+  const url = new URL(actions.fileUrl);
+  assert.equal(actions.fileUrl, rules.documentUrl(path, config.siteUrl));
+  assert.equal(url.origin, new URL(config.siteUrl).origin);
+  assert.equal(decodeURIComponent(url.pathname), path);
+  assert.equal(url.search, ''); assert.equal(url.hash, '');
+  assert.notEqual(actions.fileUrl, actions.previewUrl); assert.notEqual(actions.fileUrl, actions.browserUrl);
+  assert.equal(actions.pdfAppUrl, undefined);
+  assert.ok(calls.every(call => call.method === 'GET' || call.url.pathname.endsWith('/getWOPIFrameUrl(0)')));
+  for (const changes of [{ FileRef: job.FileRef + '/Moved.pdf' }, { FileRef: '/sites/Other/Plan.pdf' }, { FSObjType: 1 }]) {
+    await assert.rejects(fixture({ file: changes }).service.fileActions(job, file));
+  }
+});
+test('mobile PDF platform detection includes desktop-mode iPads without using viewport width', () => {
+  const { isMobilePdfPlatform } = require('../src/webparts/operations/data/pdfLaunch.ts');
+  for (const userAgent of ['Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)', 'Mozilla/5.0 (iPad; CPU OS 18_0 like Mac OS X)', 'Mozilla/5.0 (Linux; Android 15; Pixel 9)']) {
+    assert.equal(isMobilePdfPlatform({ userAgent, platform: '', maxTouchPoints: 0 }), true);
+  }
+  assert.equal(isMobilePdfPlatform({ userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X)', platform: 'MacIntel', maxTouchPoints: 5 }), true);
+  for (const platform of ['Win32', 'Linux x86_64', 'MacIntel']) {
+    assert.equal(isMobilePdfPlatform({ userAgent: 'Desktop', platform, maxTouchPoints: 0 }), false);
+  }
+  assert.equal(isMobilePdfPlatform({ userAgent: 'Desktop', platform: 'Win32', maxTouchPoints: 10 }), false);
 });

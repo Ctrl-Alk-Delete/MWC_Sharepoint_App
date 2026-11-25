@@ -23,7 +23,7 @@ export default function Operations(props: IOperationsProps): React.ReactElement 
   };
   return <main className={styles.operations}>
     <div className="topline"><strong>MWC / Operations</strong><span>{props.userDisplayName}</span></div>
-    {readonly && <aside className="notice" role="status">{mobile ? 'Read-only layout · Editing is available above 1,024 pixels.' : 'Desktop editing is disabled for this web part.'} Existing SharePoint links retain their own editing behavior.</aside>}
+    {readonly && !mobile && <aside className="notice" role="status">Desktop editing is disabled for this web part. Existing SharePoint links retain their own editing behavior.</aside>}
     {props.mode === 'workspace' ? <Workspace {...props} jobId={Number(navigation.selected)} readonly={readonly} /> : <>
       <Home {...props} controllerRef={controller} onProtectionChange={changed} workspaceOpen={navigation.selected !== undefined} onOpenJob={navigation.open} resultsStale={stale} onResultsRefresh={() => setStale(false)} />
       <Modal title="Job Workspace" open={navigation.selected !== undefined} className="workspaceOverlay" closeLabel="Close workspace" lockPage closeDisabled={busy} onClose={close} onEscape={() => controller.current?.escape()}>

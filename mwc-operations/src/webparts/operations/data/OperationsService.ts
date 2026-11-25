@@ -1,5 +1,5 @@
 import type { DocumentItem, FileActions, Job, JobDraft, JobNote, Metadata, NoteDraft, OperationsConfig, OperationsData, Page, Permissions, Transport } from './models';
-import { assertDesktop, assertFolder, assertJob, can, documentUrl, etag, itemsResource, jobFilter, officeAppUrl, quote, safeUrl } from './rules';
+import { assertDesktop, assertFolder, assertJob, can, documentUrl, etag, itemsResource, jobFilter, officeAppUrl, quote, safeUrl, renamedFileName } from './rules';
 import { pdfLaunchUrl, type PdfLaunchContext } from './pdfLaunch';
 import type { StatusField } from './models';
 
@@ -37,6 +37,7 @@ export class OperationsService implements OperationsData {
     if (!response.ok) {
       if (response.status === 412) throw new Error('Someone changed this record. Your draft is kept. Open a fresh copy to compare before saving again.');
       if (response.status === 401 || response.status === 403) throw new Error('You do not have permission for this action, or your sign-in expired.');
+      if (response.status === 409) throw new Error('A file with that name already exists, or the file is locked. Choose another name or refresh the folder.');
       if (response.status === 404) throw new Error('The record or configured source could not be found.');
       if (response.status === 429 || response.status === 503) throw new Error('SharePoint is busy. Please wait and retry; your draft is kept.');
       throw new Error(`SharePoint request failed (${response.status}). Your draft is kept; check the current record before retrying a save.`);
@@ -152,9 +153,43 @@ export class OperationsService implements OperationsData {
           email: this.pdfLaunch.email, userId: this.pdfLaunch.userId, webUrl: this.config.siteUrl, fileName: current.FileLeafRef });
       } catch { pdfAppMessage = 'PDF app-launch information could not be resolved. Use Open in new tab.'; }
     }
-    return { browserUrl, sharePointUrl: editView.href, pdfAppUrl, pdfAppMessage,
+    return { fileUrl: raw, browserUrl, sharePointUrl: editView.href, pdfAppUrl, pdfAppMessage,
       previewUrl: image ? undefined : previewUrl, imageUrl: image ? raw : undefined,
       appUrl: officeAppUrl(current.FileLeafRef, raw), previewMessage: image ? undefined : previewMessage };
+  }
+  private async verifyFileMutation(job: Job, file: DocumentItem, permission: 4 | 8): Promise<string> {
+    assertDesktop(this.mobile);
+    assertJob(job, this.config); assertFolder(job.FileRef, file.FileRef);
+    if (!Number.isSafeInteger(file.Id) || file.Id <= 0 || file.FSObjType !== 0) throw new Error('Select a file, not a folder.');
+    if ((await this.job(job.Id)).FileRef !== job.FileRef) throw new Error('The job folder moved. Reload the workspace.');
+    const url = `${this.list(this.config.jobsListId)}/items(${file.Id})`;
+    const fresh = await this.request(this.query(url, { $select: documentFields })) as unknown as DocumentItem;
+    assertFolder(job.FileRef, fresh.FileRef);
+    if (fresh.Id !== file.Id || fresh.FSObjType !== 0 || fresh.FileRef !== file.FileRef || fresh.FileLeafRef !== file.FileLeafRef) {
+      throw new Error('The file moved or changed. Refresh the folder before trying again.');
+    }
+    if (!can(fresh.EffectiveBasePermissions, permission)) throw new Error('You do not have permission for this file action.');
+    if (etag(fresh) !== etag(file)) throw new Error('Someone changed this file. Refresh the folder before trying again.');
+    assertDesktop(this.mobile);
+    return url;
+  }
+  public async renameFile(job: Job, file: DocumentItem, baseName: string): Promise<DocumentItem> {
+    const name = renamedFileName(file.FileLeafRef, baseName);
+    const url = await this.verifyFileMutation(job, file, 4);
+    // FileLeafRef updates never request replacement of another file.
+    await this.request(url, 'POST', {
+      'Content-Type': 'application/json;odata=nometadata', 'IF-MATCH': etag(file), 'X-HTTP-Method': 'MERGE'
+    }, JSON.stringify({ FileLeafRef: name }));
+    const saved = await this.request(this.query(url, { $select: documentFields })) as unknown as DocumentItem;
+    assertFolder(job.FileRef, saved.FileRef);
+    if (saved.Id !== file.Id || saved.FSObjType !== 0) throw new Error('Rename completed, but the file could not be verified. Refresh the folder.');
+    return saved;
+  }
+  public async recycleFile(job: Job, file: DocumentItem): Promise<void> {
+    const url = await this.verifyFileMutation(job, file, 8);
+    // SharePoint REST DELETE recycles recyclable list items. Unlike the recycle()
+    // action, DELETE supports the list item's original ETag as a precondition.
+    await this.request(url, 'POST', { 'IF-MATCH': etag(file), 'X-HTTP-Method': 'DELETE' });
   }
   public async saveDocumentType(job: Job, file: DocumentItem, value: string): Promise<DocumentItem> {
     assertDesktop(this.mobile);

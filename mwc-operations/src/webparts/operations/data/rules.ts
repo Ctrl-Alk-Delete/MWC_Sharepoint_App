@@ -2,7 +2,7 @@ import type { Job, OperationsConfig, Permissions } from './models';
 
 export const READ_ONLY_WIDTH = 1024;
 export const quote = (value: string): string => `'${value.replace(/'/g, "''")}'`;
-export const can = (permissions: Permissions | undefined, flag: 2 | 4): boolean =>
+export const can = (permissions: Permissions | undefined, flag: 2 | 4 | 8): boolean =>
   !!permissions && (Number(permissions.Low) & flag) === flag;
 export const etag = (item: { '@odata.etag'?: string; 'odata.etag'?: string }): string => {
   const tag = item['@odata.etag'] || item['odata.etag'];
@@ -108,4 +108,21 @@ export function validateConfig(config: OperationsConfig): void {
     if (!link.label || !link.key) throw new Error('Each navigation link needs a key and label.');
     safeUrl(link.url, config.siteUrl);
   });
+}
+
+// A leading dot alone is part of the base name, not an extension.
+export function splitFileName(name: string): { base: string; extension: string } {
+  const dot = name.lastIndexOf('.');
+  return dot > 0 ? { base: name.slice(0, dot), extension: name.slice(dot) } : { base: name, extension: '' };
+}
+export function renamedFileName(original: string, base: string): string {
+  const extension = splitFileName(original).extension;
+  const name = base + extension;
+  if (!base.trim() || base !== base.trim() || /["*:<>?\\/|]/.test(name) || Array.from(name).some(character => character.charCodeAt(0) < 32) || /[. ]$/.test(base) ||
+    name.length > 255 || name === '.' || name === '..' || /^~\$/.test(name) ||
+    /^(?:CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9])(?:\.|$)/i.test(name) || /^\.lock$/i.test(name) || /_vti_/i.test(name) || name.toLowerCase() === 'desktop.ini') {
+    throw new Error('Enter a valid filename without surrounding spaces or reserved characters.');
+  }
+  if (!extension && splitFileName(name).extension) throw new Error('Keep this file extensionless.');
+  return name;
 }
