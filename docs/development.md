@@ -685,3 +685,111 @@ does not deploy or modify live SharePoint pages.
 Validation: all **111 tests**, TypeScript, lint and production packaging passed.
 The packaged bundle was checked for removal of the Copilot action and Android
 Intent fields, with the existing file/browser actions retained.
+
+## Version 1.8.3: native Share test candidate
+
+Branch: codex/file-context-menu-sharing, based on main v1.8.2. Package 1.8.3.0
+is a test candidate; live native sharing verification is pending and required
+before rollout. The user will perform that verification, superseding the earlier
+agent-before-implementation gate.
+
+Rename, Delete and Share retain visible labels and decorative local SVG icons.
+Enabled hover/keyboard focus uses #F1F3F5 with the #363F59 focus outline.
+Rename/Delete permission and desktop restrictions remain unchanged. Share is
+available independently: SharePoint determines the user's sharing permissions.
+
+sharingDialogUrl re-reads the parent and file, rejecting folders, moved/renamed
+files and items outside the Document Set. It builds the undocumented configured
+source-web /_layouts/15/sharedialog.aspx route with listId, listItemId and
+clientId=sharePoint. Only read requests prepare this route. No custom access
+grants, sharing links, invitations, Graph calls or library-page fallback exist.
+
+A titled iframe uses WorkspaceSurface, replacing the embedded workspace view
+or opening the existing standalone dialog. Folder, scroll and drafts stay
+mounted. Loading feedback, Retry, Back to job and Dialog not displaying? are
+provided. Closing releases the iframe and restores the originating control.
+An iframe load or close never reports successful sharing.
+
+Local validation: 118 automated tests cover service validation, menu interactions,
+iframe loading/retry/cleanup and focus restoration, including existing mutation
+and draft regressions. The local preview intentionally reports that native Share
+requires SharePoint; it never imitates the tenant's sharing interface.
+
+User verification before rollout:
+1. Install the candidate on the test site and select Share for a designated file.
+2. Compare the interface and selected file with the library's Share command.
+3. Cancel without submitting and confirm the same folder and focus return.
+4. Repeat with a nested file and restricted account.
+5. Submit only to explicitly designated test recipients if needed; verify access.
+
+An empty frame, error, or different interface fails verification. Capture the
+visible message and screenshot. Do not deploy to production until verified.
+No dependencies or schema changes.
+
+Final checks: all 118 tests, TypeScript, lint and production packaging passed. Local browser verified Share entry, failure/retry, Back to job and originating Actions focus restoration. Live SharePoint interface and sharing policy verification remain pending with the user.
+
+File-action presentation update: Rename/Delete now open 480px dialogs and Share a 760px dialog above the retained workspace, in embedded and standalone modes. Widths are capped to the viewport; Share uses a bounded scrollable frame. This supersedes the earlier embedded replacement presentation for these three actions only. Native dialog focus containment, Escape, save/dirty protection and focus restoration remain in place. All 118 tests, TypeScript, lint and production packaging passed.
+Popup follow-up validation: 119 tests, TypeScript, lint and production packaging passed. Browser confirmed 480px Rename dialog and Escape closing only the action dialog, retaining the workspace and restoring Actions focus.
+
+Share preparation optimization: independent parent/file validation reads run concurrently with minimal selected fields. Sharing no longer calls the workspace job loader or requests date conversion/expanded field text. Parent type/root/ID and file identity/containment checks remain fresh; either request failing blocks the dialog. Concurrency and request-shape regression tests added. The user reported the native sharing dialog works; live timing improvement has not been measured. The iframe still loads SharePoint's interface after validation.
+
+Rename performance/feedback update: mutation validation now uses independent concurrent minimal parent/file reads, avoiding workspace date conversion. Permission, containment, original ETag and desktop checks remain enforced. Rename refreshes only the saved item and patches its loaded row without reloading the folder, changing scroll, sorting or continuation. Delete retains its existing reload behavior. A sticky, dismissible live-status banner above the documents table identifies the renamed file. Real tenant rename latency still depends on SharePoint; no live timing improvement is claimed.
+
+Delete request correction: the bodyless conditional DELETE-via-POST omitted Content-Type. SPHttpClient v1 tried to default it with jsonRequest enabled and rejected the intentionally blank OData-Version before dispatch. recycleFile now sends explicit application/json;odata=nometadata, consistent with existing writes. Original IF-MATCH, file/permission validation and recyclable item DELETE remain unchanged. Regression assertions cover Content-Type, OData-Version, no body and conditional DELETE. Live SharePoint deletion must be retried with the rebuilt candidate.
+Delete correction validation: all 122 tests, TypeScript, lint and production packaging passed. No live files deleted during validation.
+
+Delete empty-response correction: successful conditional DELETE-via-POST responses are consumed without JSON parsing, including empty HTTP 200 responses. Error status handling still runs first; mutations are never retried automatically. This fixes a false failure after a potentially successful deletion. Regression tests cover empty 200/202/204 responses without invoking json().
+Empty-delete-response validation: 123 tests, TypeScript, lint and production packaging passed. Live deletion was not performed.
+
+## 1.8.4 / 1.8.4.0: disable unverified custom deletion
+User reports files absent from native library and both recycle bins after custom DELETE. Earlier statements that HTTP success guaranteed recovery were not validated. Delete is disabled in the menu and blocked in the service with zero network requests. Do not use older packages for deletion. Explicit recycling and recovery require a separate verified implementation; no live recovery or deletion was performed. Prior delete tests are replaced by fail-closed regression checks. Rename and Share remain available.
+1.8.4 validation: 121 tests, TypeScript, lint (no warnings) and production packaging passed. No live deletion or recovery was attempted.
+
+## 1.8.5 / 1.8.5.0: verified file recycling test candidate
+
+Supersedes 1.8.4's disabled Delete. No new web-part setting. Existing desktop
+editing and per-file delete permissions govern the command. Production must stay
+on the deletion-disabled 1.8.4 package until the test-site acceptance below passes.
+
+The service validates the parent and file with concurrent minimal GETs, including
+containment, filename, permissions and original ETag. It rechecks desktop editing
+before exactly one POST to the configured list item's /recycle() endpoint with
+explicit JSON headers. No HTTP DELETE, DELETE method override, deleteObject or
+permanent-delete fallback is used. The version comparison is preflight only:
+recycle() has no documented atomic ETag guarantee, and the accepted small race
+between validation and submission remains.
+
+The recycle operation returns a typed verified/pending/unknown result. Valid
+receipts are nonzero GUIDs from minimal, verbose or scalar response shapes. A
+GET of the configured source web's RecycleBin entry checks ID, filename, original
+directory (server/web relative) and first/second-stage state. Read failures and
+mismatches retain the receipt as pending; empty/invalid responses or interrupted
+submissions are unknown. Neither HTTP success nor file disappearance proves
+recycling. Check again reads only; it never repeats the POST. Preflight failures
+remain ordinary actionable errors. Submission failures are conservatively
+unknown, requiring inspection rather than a second mutation from the dialog.
+
+Verified success closes the compact popup, reloads the current folder and shows
+a filename-specific status banner with a source-site Recycle Bin link. Pending
+and unknown outcomes remain in the popup with a Recycle Bin link and Back to job;
+pending receipts also offer Check again. Mutation submission cannot be repeated,
+and dismissal/Escape is blocked during submission or verification. Existing
+drafts and workspace folder remain mounted. The local preview is synthetic and
+does not perform SharePoint operations.
+
+Test-site acceptance (performed by the user, with disposable files only):
+1. Install 1.8.5.0 on the test site; keep production on 1.8.4.0.
+2. Recycle a designated test file, confirm its filename/location in first-stage
+   Recycle Bin, then restore it using native SharePoint and verify original
+   folder and contents. Refresh the workspace after restoring.
+3. Repeat with a nested filename containing spaces, Unicode, %, # and &.
+4. Check a restricted account cannot recycle without delete permission.
+5. Confirm cancelled confirmation changes nothing. If verification is pending,
+   use Check again or inspect the native Recycle Bin; never repeat a mutation
+   simply because a response was interrupted.
+6. Roll out the same tested package only after recycling AND restoration pass.
+
+No dependencies, Graph permissions, schema changes, folder/bulk recycling or
+custom restore action. This release does not recover previously missing files.
+
+Final 1.8.5 candidate validation: all 127 tests, TypeScript, lint and production packaging passed. Initial validation found an outdated failed-mutation expectation and lint warnings about ref lock cleanup; both were corrected and checks rerun. Synthetic browser checks confirmed the compact confirmation, success banner/source-site link, retained workspace and Documents focus restoration. No live SharePoint file was recycled or restored, no tenant package installed, and no production deployment/push/merge performed. Live restore acceptance remains pending with the user.

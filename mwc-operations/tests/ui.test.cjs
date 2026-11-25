@@ -25,6 +25,7 @@ const permissions = { High: '0', Low: '7' };
 const job = { Id: 7, Job_x0020_Number: '00127', Job_x0020_Name: 'Test Library', Status: '1 Drafting', FileRef: config.jobsRoot + '/Test Library', FileDirRef: config.jobsRoot, ContentTypeId: config.jobContentTypeId, EffectiveBasePermissions: permissions, 'odata.etag': '"3"' };
 const calls = [];
 const service = {
+  sharingDialogUrl: async (_job, file) => config.siteUrl + '/_layouts/15/sharedialog.aspx?listItemId=' + file.Id,
   statusMetadata: async () => ({ choices: ['1 Drafting', '5 Complete'], required: false, readOnly: false }),
   saveJobStatus: async (job, status) => ({ ...job, Status: status, 'odata.etag': '"4"' }),
   jobs: async (search, completed, next) => { calls.push(['jobs', search, completed, next]); return { items: [job], next: next ? undefined : 'page2' }; },
@@ -569,39 +570,31 @@ test('Document Type badge remains editable without pencil decoration', async () 
 test('right-click, Actions and keyboard share the same menu with focus return', async () => {
   await mount(); const actions = container.querySelector('[aria-label="File actions for Plan.pdf"]');
   const options = () => [...container.querySelectorAll('[role=menuitem]')].map(node => node.textContent);
-  await click(actions); assert.deepEqual(options(), ['Rename', 'Delete']);
+  await click(actions); assert.deepEqual(options(), ['Rename', 'Delete', 'Share']);
   assert.equal(document.activeElement.textContent, 'Rename'); assert.equal(button('Delete').disabled, true);
   const key = async (node, key, shiftKey = false) => React.act(async () => node.dispatchEvent(new window.KeyboardEvent('keydown', { key, shiftKey, bubbles: true })));
   await key(document.activeElement, 'Escape'); assert.equal(container.querySelector('[role=menu]'), null); assert.equal(document.activeElement, actions);
   await React.act(async () => actions.closest('tr').dispatchEvent(new window.MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 9999, clientY: 9999 })));
-  assert.deepEqual(options(), ['Rename', 'Delete']); assert.ok(parseFloat(container.querySelector('[role=menu]').style.left) <= window.innerWidth - 8);
-  await key(document.activeElement, 'Escape'); await key(actions, 'F10', true); assert.deepEqual(options(), ['Rename', 'Delete']);
+  assert.deepEqual(options(), ['Rename', 'Delete', 'Share']); assert.ok(parseFloat(container.querySelector('[role=menu]').style.left) <= window.innerWidth - 8);
+  await key(document.activeElement, 'Escape'); await key(actions, 'F10', true); assert.deepEqual(options(), ['Rename', 'Delete', 'Share']);
   await React.act(async () => document.body.dispatchEvent(new window.Event('pointerdown', { bubbles: true })));
   assert.equal(container.querySelector('[role=menu]'), null); await click(button('Plan.pdf')); assert.ok(container.querySelector('iframe'));
 });
 test('mobile file menus disable mutations', async () => {
   await mount(); await resize(true); await click(button('Actions'));
-  assert.ok([...container.querySelectorAll('[role=menuitem]')].every(node => node.disabled));
+  assert.ok([...container.querySelectorAll('[role=menuitem]')].filter(node => node.textContent !== 'Share').every(node => node.disabled));
   await resize(false); await click(button('Actions')); assert.equal(button('Rename').disabled, false);
 });
-test('rename preserves extension, refreshes current folder and restores focus', async () => {
+test('rename updates only its row, announces above the list and restores focus', async () => {
   let file = { Id: 11, FileLeafRef: 'Plan.pdf', FileRef: job.FileRef + '/Plan.pdf', FSObjType: 0, EffectiveBasePermissions: { High: '0', Low: '15' } };
-  let saved;
-  await mount({ service: { ...service, documents: async () => ({ items: [{ ...file }] }), renameFile: async (_job, original, base) => { saved = [original.Id, base]; file = { ...file, FileLeafRef: base + '.pdf', FileRef: job.FileRef + '/' + base + '.pdf' }; return file; } } });
+  let saved; let documentReads = 0;
+  await mount({ service: { ...service, documents: async () => { documentReads++; return { items: [{ ...file }] }; }, renameFile: async (_job, original, base) => { saved = [original.Id, base]; file = { ...file, FileLeafRef: base + '.pdf', FileRef: job.FileRef + '/' + base + '.pdf' }; return file; } } });
   await click(button('Actions')); await click(button('Rename')); assert.match(container.textContent, /Extension: .pdf/);
   await input(container.querySelector('.editForm input'), 'Updated'); await click(button('Save filename'));
-  assert.deepEqual(saved, [11, 'Updated']); assert.ok(button('Updated.pdf')); assert.match(container.textContent, /File renamed/);
+  assert.equal(documentReads, 1, 'rename does not reload the folder'); assert.ok(container.querySelector('.fileSuccess').compareDocumentPosition(container.querySelector('.tableScroll')) & window.Node.DOCUMENT_POSITION_FOLLOWING); assert.deepEqual(saved, [11, 'Updated']); assert.ok(button('Updated.pdf')); assert.match(container.textContent, /File renamed/);
   assert.equal(document.activeElement.getAttribute('aria-label'), 'File actions for Updated.pdf');
 });
-test('delete confirms filename, supports cancel and refreshes after recycling', async () => {
-  let deleted = false;
-  await mount({ service: { ...service, documents: async () => ({ items: deleted ? [] : [{ Id: 11, FileLeafRef: 'Plan.pdf', FileRef: job.FileRef + '/Plan.pdf', FSObjType: 0, EffectiveBasePermissions: { High: '0', Low: '15' } }] }), recycleFile: async () => { deleted = true; } } });
-  await click(button('Actions')); await click(button('Delete')); assert.equal(deleted, false);
-  assert.match(container.querySelector('.editForm').textContent, /Plan.pdf/); await click(button('Cancel')); assert.equal(deleted, false);
-  await click(button('Actions')); await click(button('Delete')); await click(button('Move to recycle bin'));
-  assert.equal(deleted, true); assert.match(container.textContent, /File moved to the SharePoint recycle bin/);
-  assert.equal(button('Plan.pdf'), undefined); assert.equal(document.activeElement.id, 'filesHeading');
-});
+
 test('rename failure retains draft, resizing blocks saves and cancel protects changes', async () => {
   await mount({ service: { ...service, renameFile: async () => { throw new Error('A file with that name already exists.'); } } });
   await click(button('Actions')); await click(button('Rename')); await input(container.querySelector('.editForm input'), 'Retained'); await click(button('Save filename'));
@@ -622,7 +615,7 @@ test('rename uses embedded draft guard and blocks workspace close during save', 
 
 test('editing setting and file permissions disable commands and folders keep native context behavior', async () => {
   await mount({ editingEnabled: false }); await click(button('Actions'));
-  assert.ok([...container.querySelectorAll('[role=menuitem]')].every(node => node.disabled));
+  assert.ok([...container.querySelectorAll('[role=menuitem]')].filter(node => node.textContent !== 'Share').every(node => node.disabled));
   await React.act(async () => document.activeElement.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
   const folderEvent = new window.MouseEvent('contextmenu', { bubbles: true, cancelable: true });
   await React.act(async () => button('Drawings →').dispatchEvent(folderEvent));
@@ -630,7 +623,7 @@ test('editing setting and file permissions disable commands and folders keep nat
 });
 test('read-only file permissions disable both menu commands', async () => {
   await mount({ service: { ...service, documents: async () => ({ items: [{ Id: 11, FileLeafRef: 'Plan.pdf', FileRef: job.FileRef + '/Plan.pdf', FSObjType: 0, EffectiveBasePermissions: { High: '0', Low: '1' } }] }) } });
-  await click(button('Actions')); assert.ok([...container.querySelectorAll('[role=menuitem]')].every(node => node.disabled));
+  await click(button('Actions')); assert.ok([...container.querySelectorAll('[role=menuitem]')].filter(node => node.textContent !== 'Share').every(node => node.disabled));
 });
 test('menu navigation skips unavailable commands and guards an existing Document Type draft', async () => {
   await mount(); await click(container.querySelector('[aria-label="Edit Document Type for Plan.pdf"]'));
@@ -639,14 +632,9 @@ test('menu navigation skips unavailable commands and guards an existing Document
   await click(button('Keep editing')); assert.equal(container.querySelector('#documentType-11').value, 'Photos');
   await click(button('Actions')); await click(button('Discard changes')); assert.ok(container.querySelector('[role=menu]'));
   await React.act(async () => document.activeElement.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })));
-  assert.equal(document.activeElement.textContent, 'Rename');
+  assert.equal(document.activeElement.textContent, 'Share');
 });
-test('failed recycle retains confirmation and does not refresh or repeat the request', async () => {
-  let attempts = 0;
-  await mount({ service: { ...service, documents: async () => ({ items: [{ Id: 11, FileLeafRef: 'Plan.pdf', FileRef: job.FileRef + '/Plan.pdf', FSObjType: 0, EffectiveBasePermissions: { High: '0', Low: '15' } }] }), recycleFile: async () => { attempts++; throw new Error('Permission denied.'); } } });
-  await click(button('Actions')); await click(button('Delete')); await click(button('Move to recycle bin'));
-  assert.equal(attempts, 1); assert.match(container.querySelector('.editForm').textContent, /Permission denied/); assert.ok(button('Cancel'));
-});
+
 
 test('production CSS Modules apply fixed positioning to the rendered file menu', async () => {
   const path = require('node:path');
@@ -680,7 +668,8 @@ test('production CSS Modules apply fixed positioning to the rendered file menu',
       const menu = container.querySelector('[role=menu]');
       assert.equal(window.getComputedStyle(menu).position, 'fixed');
       assert.equal(window.getComputedStyle(menu).zIndex, '100');
-      assert.equal(window.getComputedStyle(menu.querySelector('button')).display, 'block');
+      assert.equal(window.getComputedStyle(menu.querySelector('button')).display, 'flex');
+      assert.equal(window.getComputedStyle(menu.querySelector('button')).alignItems, 'center');
       assert.equal(container.querySelector('main').contains(menu), true);
     } finally { sheet.remove(); }
   } finally { fs.rmSync(temporary, { recursive: true, force: true }); }
@@ -736,4 +725,106 @@ test('mobile Office files keep their Office action without the PDF Open file act
     assert.equal(links.some(node => node.textContent === 'Open file'), false);
     assert.ok(links.some(node => node.textContent === 'Open in app' && node.href.startsWith('ms-excel:')));
   } finally { if (descriptor) Object.defineProperty(navigator, 'userAgent', descriptor); else delete navigator.userAgent; }
+});
+
+test('file context menu actions retain text labels and have decorative aligned SVG icons', async () => {
+  await mount(); await click(button('Actions'));
+  const items = [...container.querySelectorAll('[role=menuitem]')];
+  assert.deepEqual(items.map(item => item.textContent), ['Rename', 'Delete', 'Share']);
+  for (const item of items) {
+    const icon = item.querySelector('svg.fileCommandIcon');
+    assert.ok(icon); assert.equal(icon.getAttribute('aria-hidden'), 'true');
+    assert.equal(icon.getAttribute('focusable'), 'false'); assert.ok(icon.querySelector('path').getAttribute('d'));
+  }
+});
+
+test('Share opens a sized dialog above the embedded workspace, releases its iframe and restores focus', async () => {
+  await openOverlay(); const opener = container.querySelector('[aria-label="File actions for Plan.pdf"]');
+  await click(opener); await click(button('Share'));
+  assert.equal(container.querySelectorAll('dialog[open]').length, 2);
+  assert.ok(container.querySelector('dialog.fileShareDialog[open]'));
+  assert.equal(container.querySelector('.workspaceSurface').hidden, true);
+  const iframe = container.querySelector('.sharingFrame'); assert.ok(iframe);
+  assert.equal(iframe.title, 'Share Plan.pdf in SharePoint'); assert.match(iframe.src, /sharedialog.aspx/);
+  assert.match(container.textContent, /Loading SharePoint sharing dialog/);
+  await React.act(async () => iframe.dispatchEvent(new window.Event('load')));
+  assert.doesNotMatch(container.textContent, /Loading SharePoint sharing dialog/);
+  assert.doesNotMatch(container.textContent, /successfully shared|File shared\./i);
+  await click(button('Back to job')); assert.equal(container.querySelector('.sharingFrame'), null);
+  assert.equal(document.activeElement, opener); assert.ok(container.querySelector('dialog[open]'));
+});
+
+test('Share resolution and explicit frame failures offer Retry without switching to a library page', async () => {
+  let reads = 0;
+  await mount({ service: { ...service, sharingDialogUrl: async () => { if (++reads === 1) throw new Error('The file moved'); return config.siteUrl + '/_layouts/15/sharedialog.aspx?listItemId=11'; } } });
+  await click(button('Actions')); await click(button('Share')); assert.match(container.textContent, /file moved/);
+  assert.equal(container.querySelector('.sharingFrame'), null); await click(button('Retry'));
+  const frame = container.querySelector('.sharingFrame'); assert.ok(frame);
+  await click(button('Dialog not displaying?')); assert.equal(container.querySelector('.sharingFrame'), null);
+  assert.match(container.textContent, /could not be displayed/); await click(button('Retry')); assert.equal(reads, 3);
+  assert.ok(container.querySelector('.sharingFrame')); await click(button('Back to job'));
+});
+
+test('Share remains available when custom mutations are disabled and native sharing owns permission decisions', async () => {
+  await mount({ editingEnabled: false }); await click(button('Actions'));
+  assert.equal(button('Rename').disabled, true); assert.equal(button('Delete').disabled, true); assert.equal(button('Share').disabled, false);
+  await click(button('Share')); assert.ok(container.querySelector('.sharingFrame'));
+  assert.equal(container.querySelectorAll('dialog[open]').length, 1);
+});
+
+test('Escape cancels only the top file-action popup and retains the workspace', async () => {
+  await openOverlay(); const opener = container.querySelector('[aria-label="File actions for Plan.pdf"]');
+  await click(opener); await click(button('Rename'));
+  const popup = container.querySelector('dialog.fileActionDialog[open]');
+  assert.ok(popup); assert.equal(container.querySelectorAll('dialog[open]').length, 2);
+  await React.act(async () => popup.dispatchEvent(new window.Event('cancel', { bubbles: true, cancelable: true })));
+  await flush(); assert.equal(container.querySelectorAll('dialog[open]').length, 1);
+  assert.ok(button('Close workspace')); assert.equal(document.activeElement, opener);
+});
+
+test('verified recycling refreshes folder and presents filename and Recycle Bin link', async () => {
+  let deleted = false; let writes = 0;
+  await mount({ service: { ...service,
+    documents: async () => ({ items: deleted ? [] : [{ Id: 11, FileLeafRef: 'Plan.pdf', FileRef: job.FileRef + '/Plan.pdf', FSObjType: 0, EffectiveBasePermissions: { High: '0', Low: '15' } }] }),
+    recycleFile: async () => { writes++; deleted = true; return { state: 'verified', recycleBinId: '12345678-1234-1234-1234-123456789abc' }; }
+  } });
+  await click(button('Actions')); await click(button('Delete')); assert.equal(writes, 0);
+  await click(button('Move to Recycle Bin')); assert.equal(writes, 1);
+  assert.equal(button('Plan.pdf'), undefined); assert.match(container.querySelector('.fileSuccess').textContent, /Plan.pdf moved/);
+  assert.match(container.querySelector('.fileSuccess a').href, /RecycleBin.aspx/);
+  assert.equal(document.activeElement.id, 'filesHeading');
+});
+
+test('pending recycling checks only verification and unknown outcomes cannot resubmit', async () => {
+  for (const state of ['pending', 'unknown']) {
+    let writes = 0; let checks = 0;
+    await mount({ service: { ...service,
+      documents: async () => ({ items: [{ Id: 11, FileLeafRef: 'Plan.pdf', FileRef: job.FileRef + '/Plan.pdf', FSObjType: 0, EffectiveBasePermissions: { High: '0', Low: '15' } }] }),
+      recycleFile: async () => { writes++; return { state, recycleBinId: '12345678-1234-1234-1234-123456789abc' }; },
+      verifyRecycledFile: async () => { checks++; return { state: 'pending', recycleBinId: '12345678-1234-1234-1234-123456789abc' }; }
+    } });
+    await click(button('Actions')); await click(button('Delete')); await click(button('Move to Recycle Bin'));
+    assert.equal(button('Move to Recycle Bin'), undefined); assert.equal(writes, 1);
+    if (state === 'pending') { await click(button('Check again')); assert.equal(checks, 1); }
+    else { assert.equal(button('Check again'), undefined); assert.match(container.textContent, /outcome is unknown/); }
+    assert.equal(writes, 1); await click(button('Back to job')); assert.ok(button('Plan.pdf'));
+    await React.act(async () => root.unmount()); root = undefined;
+  }
+});
+
+test('embedded recycling prevents double submission and dismissal while verification runs', async () => {
+  let writes = 0; let finish;
+  await openOverlay({ service: { ...service,
+    documents: async () => ({ items: [{ Id: 11, FileLeafRef: 'Plan.pdf', FileRef: job.FileRef + '/Plan.pdf', FSObjType: 0, EffectiveBasePermissions: { High: '0', Low: '15' } }] }),
+    recycleFile: () => { writes++; return new Promise(resolve => { finish = resolve; }); }
+  } });
+  await click(button('Actions')); await click(button('Delete'));
+  const form = container.querySelector('.editForm');
+  await React.act(async () => { form.dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true })); form.dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true })); });
+  assert.equal(writes, 1); assert.equal(button('Cancel').disabled, true); assert.equal(button('Close workspace').disabled, true);
+  const popup = container.querySelector('dialog.fileActionDialog[open]');
+  await React.act(async () => popup.dispatchEvent(new window.Event('cancel', { bubbles: true, cancelable: true })));
+  assert.ok(container.querySelector('dialog.fileActionDialog[open]'));
+  await React.act(async () => finish({ state: 'unknown' })); await flush();
+  assert.match(container.textContent, /outcome is unknown/); assert.equal(writes, 1);
 });

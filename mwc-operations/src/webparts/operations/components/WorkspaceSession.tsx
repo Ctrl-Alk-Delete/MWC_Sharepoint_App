@@ -25,10 +25,10 @@ export function useDraftProtection(dirty: boolean, busy: boolean): void {
   React.useEffect(() => () => report?.(owner), [report, owner]);
 }
 
-// In an embedded workspace, portal into its single active surface. Standalone
-// workspaces keep their existing editor/preview dialogs and inline note form.
-export function WorkspaceSurface({ open, title, onClose, children, side, inline, busy = false }: {
-  open: boolean; title: string; onClose: () => void; children: React.ReactNode; side?: boolean; inline?: boolean; busy?: boolean;
+// Embedded editors/previews use the active surface; file commands can opt into
+// a sized native dialog above the retained workspace via popupClassName.
+export function WorkspaceSurface({ open, title, onClose, children, side, inline, busy = false, popupClassName }: {
+  open: boolean; title: string; onClose: () => void; children: React.ReactNode; side?: boolean; inline?: boolean; busy?: boolean; popupClassName?: string;
 }): React.ReactElement {
   const session = React.useContext(SessionContext);
   const embedded = session?.embedded;
@@ -38,10 +38,11 @@ export function WorkspaceSurface({ open, title, onClose, children, side, inline,
   const back = React.useRef(onClose);
   back.current = onClose;
   React.useLayoutEffect(() => {
-    if (!embedded || !open) return;
+    if (!embedded || !open || popupClassName) return;
     activate?.(owner, title, () => back.current());
     return () => deactivate?.(owner);
-  }, [embedded, open, activate, deactivate, owner, title]);
+  }, [embedded, open, activate, deactivate, owner, title, popupClassName]);
+  if (popupClassName) return <Modal title={title} open={open} className={popupClassName} closeDisabled={busy} onClose={onClose}>{children}</Modal>;
   if (embedded) return <>{open && session.target && createPortal(children, session.target)}</>;
   if (inline) return <>{open && children}</>;
   return <Modal title={title} open={open} side={side} closeDisabled={busy} onClose={onClose}>{children}</Modal>;

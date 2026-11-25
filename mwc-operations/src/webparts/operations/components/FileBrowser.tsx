@@ -3,7 +3,7 @@ import ChoiceBadge from './ChoiceBadge';
 import FileCommands, { type FileMenuTarget } from './FileCommands';
 import * as React from 'react';
 import type { DocumentItem, FileActions, Job, Metadata, OperationsConfig, OperationsData } from '../data/models';
-import { can, documentUrl } from '../data/rules';
+import { can, documentUrl, safeUrl } from '../data/rules';
 import { dateLabel, ErrorMessage, message, PageFooter, usePage, useReadOnly } from './common';
 import { SessionContext, useDraftProtection, WorkspaceSurface } from './WorkspaceSession';
 
@@ -47,6 +47,8 @@ export default function FileBrowser({ job, config, service, readonly, metadata }
   const [menu, setMenu] = React.useState<FileMenuTarget>();
   const dismissMenu = React.useCallback((): void => setMenu(undefined), []);
   const [announcement, setAnnouncement] = React.useState('');
+  const [recycled, setRecycled] = React.useState(false);
+  const recycleBinUrl = safeUrl(`${config.siteUrl}/_layouts/15/RecycleBin.aspx`, config.siteUrl);
   const filesHeading = React.useRef<HTMLHeadingElement>(null);
   const actionsButtons = React.useRef<Record<number, HTMLButtonElement | null>>({});
   const restoreFile = React.useRef<number>();
@@ -103,6 +105,7 @@ export default function FileBrowser({ job, config, service, readonly, metadata }
     <nav className="breadcrumbs" aria-label="Job documents path"><ol>{crumbs.map((crumb, index) => <li key={crumb.path}>
       {index > 0 && <span className="separator" aria-hidden="true">&gt;</span>}{index === crumbs.length - 1 ? <span aria-current="page">{crumb.label}</span> : <button type="button" className="textButton" disabled={saving} onClick={() => navigate(() => setFolder(crumb.path))}>{crumb.label}</button>}
     </li>)}</ol></nav>
+    {announcement && <div className="fileSuccess" role="status"><span>{announcement}</span>{recycled && <a href={recycleBinUrl} target="_blank" rel="noreferrer" data-interception="off">Open Recycle Bin</a>}<button type="button" aria-label="Dismiss file notification" onClick={() => setAnnouncement('')}>Dismiss</button></div>}
     {pending && <div className="notice" role="group" aria-label="Unsaved Document Type"><p>Save your Document Type using Save below, or discard it before continuing.</p><button type="button" onClick={() => { setPending(undefined); editor.current?.focus(); }}>Keep editing</button><button type="button" onClick={() => { setEditing(undefined); setSaveError(''); setPending(undefined); pending(); }}>Discard changes</button></div>}
     <div className="tableScroll" tabIndex={0} aria-label="Job documents"><table><caption className="srOnly">Files and folders in this job</caption><thead><tr><th scope="col">Type</th><th scope="col">Name</th><th scope="col">Document Type</th><th scope="col">Modified</th><th scope="col">Actions</th></tr></thead><tbody>{page.items.map(file => <tr key={file.Id} onContextMenu={event => {
       if (file.FSObjType === 0) { event.preventDefault(); openMenu(file, actionsButtons.current[file.Id] || event.currentTarget, event.clientX, event.clientY); }
@@ -127,10 +130,9 @@ export default function FileBrowser({ job, config, service, readonly, metadata }
       <td>{file.FSObjType === 0 && <button ref={element => { actionsButtons.current[file.Id] = element; }} type="button" disabled={saving} aria-haspopup="menu" aria-expanded={menu?.file.Id === file.Id} aria-label={`File actions for ${file.FileLeafRef}`} onClick={event => openMenu(file, event.currentTarget)}>Actions</button>}</td>
     </tr>)}</tbody></table></div>
     {!page.loading && !page.error && !page.items.length && <p className="empty">No files or folders here.</p>}<PageFooter {...page} />
-    <p role="status">{announcement}</p>
-    <FileCommands target={menu} dismiss={dismissMenu} job={job} service={service} readonly={readonly} completed={(text, id) => {
+    <FileCommands target={menu} dismiss={dismissMenu} job={job} service={service} readonly={readonly} recycleBinUrl={recycleBinUrl} completed={(text, id, updated, wasRecycled) => {
       restoreFile.current = id;
-      setAnnouncement(text); page.reload(); session?.saved();
+      setAnnouncement(text); setRecycled(!!wasRecycled); if (updated) page.update(updated); else page.reload(); session?.saved();
     }} />
     <WorkspaceSurface open={!!selected} title={`Preview: ${selected?.FileLeafRef || 'File'}`} onClose={() => setSelected(undefined)}>{selected && <FilePreview key={selected.Id} job={job} file={selected} service={service} />}</WorkspaceSurface>
   </section>;

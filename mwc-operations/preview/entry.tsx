@@ -21,6 +21,7 @@ const jobs: Job[] = names.map((name, index) => ({
 const notes: JobNote[] = [{ Id: 1, JobNumber: '00127', Note: 'Confirm access with the superintendent before the site visit.', Resolution: '', Hide: false, EffectiveBasePermissions: permissions }];
 const folders = new Map<string, DocumentItem[]>();
 const service: OperationsData = {
+  sharingDialogUrl: async () => { throw new Error('Native SharePoint sharing cannot be verified in this local preview. Install the candidate on the SharePoint test site.'); },
   statusMetadata: async () => ({ choices: ['0 Recurring', '1 Drafting', '2 Out For Review', '2.1 Revise & Resubmit', '3 Need To Measure', '4 Production', '5 Complete'], required: false, readOnly: false }),
   saveJobStatus: async (job, status) => { const current = jobs.find(item => item.Id === job.Id)!; current.Status = status; return { ...current }; },
   jobs: async (search, completed) => ({ items: jobs.filter(job => (completed || job.Status !== '5 Complete') && (!search || job.Job_x0020_Number === search || job.Job_x0020_Name!.toLowerCase().startsWith(search.toLowerCase()))) }),
@@ -31,7 +32,8 @@ const service: OperationsData = {
     { Id: 32, FileLeafRef: 'Field measurements.xlsx', FileRef: `${folder}/Field measurements.xlsx`, FSObjType: 0, EffectiveBasePermissions: permissions, 'odata.etag': '"1"', Modified: '2026-11-17T15:00:00Z' }
   ]); return { items: folders.get(folder)!.slice().sort((a, b) => b.FSObjType - a.FSObjType || a.FileLeafRef.localeCompare(b.FileLeafRef)) }; },
   renameFile: async (_job, file, base) => { const items = folders.get(file.FileRef.slice(0, file.FileRef.lastIndexOf('/')))!; const name = renamedFileName(file.FileLeafRef, base); if (items.some(item => item.Id !== file.Id && item.FileLeafRef.toLowerCase() === name.toLowerCase())) throw new Error('A file with that name already exists.'); const current = items.find(item => item.Id === file.Id)!; Object.assign(current, { FileLeafRef: name, FileRef: file.FileRef.slice(0, file.FileRef.lastIndexOf('/') + 1) + name, Modified: new Date().toISOString() }); return { ...current }; },
-  recycleFile: async (_job, file) => { const folder = file.FileRef.slice(0, file.FileRef.lastIndexOf('/')); folders.set(folder, folders.get(folder)!.filter(item => item.Id !== file.Id)); },
+  verifyRecycledFile: async () => ({ state: 'verified', recycleBinId: '12345678-1234-1234-1234-123456789abc' }),
+  recycleFile: async (_job, file) => { const folder = file.FileRef.slice(0, file.FileRef.lastIndexOf('/')); folders.set(folder, folders.get(folder)!.filter(item => item.Id !== file.Id)); return { state: 'verified', recycleBinId: '12345678-1234-1234-1234-123456789abc' }; },
   fileActions: async (_job, file) => ({ fileUrl: '/sample-preview.pdf', browserUrl: '#preview', sharePointUrl: '#preview', previewUrl: file.FileLeafRef.endsWith('.pdf') ? '/sample-preview.pdf' : undefined, appUrl: file.FileLeafRef.endsWith('.xlsx') ? 'ms-excel:ofv|u|https://example.com/preview.xlsx' : undefined }),
   notes: async number => ({ items: notes.filter(note => note.JobNumber === number) }),
   metadata: async () => ({ statuses: ['0 Recurring', '1 Drafting', '2 Out For Review', '2.1 Revise & Resubmit', '3 Need To Measure', '4 Production', '5 Complete'], drafters: ['Ryan M', 'Anthony D', 'Nick K', 'Not Assigned', 'Ryan W'], notesPermissions: permissions, documentType: { choices: ['Architectural Drawings', 'Approved Shop Drawings', 'Photos'], required: false, readOnly: false, fillIn: false } }),
