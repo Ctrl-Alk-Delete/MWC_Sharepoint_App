@@ -265,3 +265,32 @@ paths are under `mwc-operations`. User live recycling/restoration is pending.
 
 Source paths above are under `mwc-operations/src/webparts/operations`; app tests
 and version files are under `mwc-operations`. Candidate is not deployed.
+
+## 1.8.7 Drafter badge/editor candidate
+
+- `components/ChoiceBadge.tsx`: icon-free Drafter rendering, red unassigned and common slate assigned palettes.
+- `components/Home.tsx`: Drafter after Status in table/cards, one shared field editor, field-specific focus, drafts and navigation guards.
+- `components/Operations.module.scss`: assigned Drafter palette and labelled card choice layout.
+- `data/models.ts`: ChoiceField metadata with compatible StatusField alias, drafterMetadata/saveJobDrafter service contracts.
+- `data/OperationsService.ts`: cached Drafter choices/constraints shared with workspace metadata, guarded Drafter-only conditional save and refreshed job.
+- `preview/entry.tsx`: synthetic Drafter metadata/save support without SharePoint writes.
+- `tests/operations.test.cjs`, `tests/ui.test.cjs`: field-only saves, metadata, guards/conflicts/clearing, badges/contrast, shared drafts, permissions/devices, resizing and table/card regressions.
+- `package.json`, `package-lock.json`, `config/package-solution.json`: npm 1.8.7 / package 1.8.7.0, dependency versions unchanged.
+- `docs/development.md`, `docs/implementation-files.md`: release behavior, validation evidence and test-site gate.
+
+Source paths above are under `mwc-operations/src/webparts/operations`; app tests,
+preview and version files are under `mwc-operations`. Actual SharePoint saves
+and test-page validation remain pending with the user.
+
+## 1.8.8 job finder row spacing correction
+
+- `components/Home.tsx`: shared nine-column definitions and named colgroup.
+- `components/Operations.module.scss`: all nine column widths, including Directions, assigned by name and totalling 100%.
+- `preview/entry.tsx`: first synthetic job reproduces missing number/address/drafter/note.
+- `tests/ui.test.cjs`: production CSS Modules regression prevents collapsed columns and verifies missing-address row content.
+- `package.json`, `package-lock.json`, `config/package-solution.json`: npm 1.8.8 / package 1.8.8.0, dependencies unchanged.
+- `docs/development.md`, `docs/implementation-files.md`: cause, correction and verification evidence.
+
+Source paths are under `mwc-operations/src/webparts/operations`; preview/tests
+and version files are under `mwc-operations`. Includes the pending 1.8.7 Drafter
+work; SharePoint test-page validation remains pending.

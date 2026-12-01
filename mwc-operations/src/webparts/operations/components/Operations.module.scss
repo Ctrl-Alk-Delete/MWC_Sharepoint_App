@@ -103,12 +103,14 @@
     .navigationStrip strong { font-size: 12px; text-transform: uppercase; letter-spacing: 1px; min-width: 95px; }
     .navigationStrip a { font-size: 14px; padding: 8px 0; }
     .jobsTable { table-layout: fixed; }
-    .jobsTable th:nth-child(1) { width: 8%; }
-    .jobsTable th:nth-child(2) { width: 23%; }
-    .jobsTable th:nth-child(3) { width: 15%; }
-    .jobsTable th:nth-child(4), .jobsTable th:nth-child(5), .jobsTable th:nth-child(6) { width: 8%; }
-    .jobsTable th:nth-child(7) { width: 22%; }
-    .jobsTable th:nth-child(8) { width: 8%; }
+    .jobsTable .jobNumberColumn { width: 8%; }
+    .jobsTable .jobNameColumn { width: 22%; }
+    .jobsTable .jobStatusColumn { width: 14%; }
+    .jobsTable .jobDrafterColumn { width: 9%; }
+    .jobsTable .jobQuartzColumn, .jobsTable .jobTaxColumn { width: 6%; }
+    .jobsTable .jobInWallsColumn { width: 9%; }
+    .jobsTable .jobNoteColumn { width: 18%; }
+    .jobsTable .jobDirectionsColumn { width: 8%; }
     .jobsTable td { overflow-wrap: anywhere; }
     .jobsTable .status { white-space: normal; }
     .noteExcerpt p { margin: 0 0 4px; font-weight: 400; line-height: 1.5; }
@@ -233,6 +235,10 @@
     .tone-indigo { background: #e8eaff; color: #3f438a; }
     .badgeButton { padding: 3px; border: 0; background: transparent; text-decoration: none; min-height: 44px; }
     .badgeButton:hover .choiceBadge { box-shadow: 0 0 0 1px currentColor; }
+    .tone-drafter { background: #e8ecf3; color: #363f59; }
+    .cardJobChoices { display: flex; gap: 12px 24px; flex-wrap: wrap; align-items: flex-start; }
+    .cardJobChoices > div { min-width: 0; }
+    .cardJobChoices .choiceLabel { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
     .statusEditor { min-width: 0; width: 100%; max-width: 330px; }
     .statusEditor .actions { margin-top: 8px; gap: 8px; }
   }

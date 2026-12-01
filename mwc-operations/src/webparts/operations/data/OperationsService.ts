@@ -1,7 +1,7 @@
 import type { DocumentItem, FileActions, Job, JobDraft, JobNote, Metadata, NoteDraft, OperationsConfig, OperationsData, Page, Permissions, Transport } from './models';
 import { assertEditingAllowed, assertFolder, assertJob, can, documentUrl, etag, itemsResource, jobFilter, officeAppUrl, quote, safeUrl, renamedFileName } from './rules';
 import { pdfLaunchUrl, type PdfLaunchContext } from './pdfLaunch';
-import type { StatusField, RecycleResult } from './models';
+import type { StatusField, ChoiceField, RecycleResult } from './models';
 
 const jobFields = 'Id,Job_x0020_Number,Job_x0020_Name,Status,Drafter,Install_x0020_Date,Note,FileRef,FileDirRef,FileLeafRef,ContentTypeId,EffectiveBasePermissions,FieldValuesAsText/Install_x0020_Date,Quartz,Tax,In_x002d_Wall,Street_x0020_Address,City,State,Zip';
 const noteFields = 'Id,JobNumber,Note,Resolution,Hide,EffectiveBasePermissions';
@@ -16,6 +16,7 @@ export class OperationsService implements OperationsData {
   private viewPromise: Promise<string> | undefined;
   private sitePromise: Promise<string> | undefined;
   private statusPromise: Promise<StatusField> | undefined;
+  private drafterPromise: Promise<ChoiceField> | undefined;
   private readonly pdfLaunch?: PdfLaunchContext;
   public constructor(config: OperationsConfig, transport: Transport, editingBlocked: () => boolean, pdfLaunch?: PdfLaunchContext) {
     this.config = config; this.transport = transport; this.editingBlocked = editingBlocked;
@@ -296,12 +297,12 @@ export class OperationsService implements OperationsData {
     if (!this.metadataPromise) {
       this.metadataPromise = Promise.all([
         this.statusMetadata(),
-        this.request(`${this.list(this.config.jobsListId)}/fields/getbyinternalnameortitle('Drafter')?$select=Choices`),
+        this.drafterMetadata(),
         this.request(`${this.list(this.config.notesListId)}?$select=EffectiveBasePermissions`),
         this.request(`${this.list(this.config.jobsListId)}/fields/getbyinternalnameortitle('Document_x0020_Type')?$select=Choices,Required,ReadOnlyField,FillInChoice`)
       ]).then(([status, drafter, notes, document]) => {
         const choices = (value: unknown): string[] => Array.isArray(value) ? value as string[] : (value as { results: string[] }).results;
-        return { statuses: status.choices, drafters: choices(drafter.Choices), notesPermissions: notes.EffectiveBasePermissions as Permissions,
+        return { statuses: status.choices, drafters: drafter.choices, notesPermissions: notes.EffectiveBasePermissions as Permissions,
           documentType: { choices: choices(document.Choices), required: document.Required === true, readOnly: document.ReadOnlyField === true, fillIn: document.FillInChoice === true } };
       }).catch(error => { this.metadataPromise = undefined; throw error; });
     }
@@ -327,6 +328,29 @@ export class OperationsService implements OperationsData {
     await this.request(`${this.list(this.config.jobsListId)}/items(${job.Id})`, 'POST', {
       'Content-Type': 'application/json;odata=nometadata', 'IF-MATCH': etag(job), 'X-HTTP-Method': 'MERGE'
     }, JSON.stringify({ Status: status || null }));
+    return this.job(job.Id);
+  }
+  public drafterMetadata(): Promise<ChoiceField> {
+    if (!this.drafterPromise) this.drafterPromise = this.request(`${this.list(this.config.jobsListId)}/fields/getbyinternalnameortitle('Drafter')?$select=Choices,Required,ReadOnlyField`).then(field => {
+      const choices = Array.isArray(field.Choices) ? field.Choices : (field.Choices as { results?: unknown })?.results;
+      if (!Array.isArray(choices) || !choices.every(choice => typeof choice === 'string')) throw new Error('Drafter choices are unavailable.');
+      return { choices: choices as string[], required: field.Required === true, readOnly: field.ReadOnlyField === true };
+    }).catch(error => { this.drafterPromise = undefined; throw error; });
+    return this.drafterPromise;
+  }
+  public async saveJobDrafter(job: Job, drafter: string): Promise<Job> {
+    assertEditingAllowed(this.editingBlocked);
+    const fresh = await this.job(job.Id);
+    if (fresh.Id !== job.Id || fresh.FileRef !== job.FileRef) throw new Error('The job moved or changed. Refresh jobs before editing Drafter.');
+    if (!can(fresh.EffectiveBasePermissions, 4)) throw new Error('You do not have permission to edit this job.');
+    if (etag(fresh) !== etag(job)) throw new Error('Someone changed this job. Your draft is kept. Refresh jobs after copying your draft to compare.');
+    const field = await this.drafterMetadata();
+    if (field.readOnly) throw new Error('Drafter is read-only.');
+    if ((!drafter && field.required) || (drafter && drafter !== fresh.Drafter && !field.choices.includes(drafter))) throw new Error('Choose an existing Drafter.');
+    assertEditingAllowed(this.editingBlocked);
+    await this.request(`${this.list(this.config.jobsListId)}/items(${job.Id})`, 'POST', {
+      'Content-Type': 'application/json;odata=nometadata', 'IF-MATCH': etag(job), 'X-HTTP-Method': 'MERGE'
+    }, JSON.stringify({ Drafter: drafter || null }));
     return this.job(job.Id);
   }
   public async saveJob(job: Job, draft: JobDraft): Promise<void> {

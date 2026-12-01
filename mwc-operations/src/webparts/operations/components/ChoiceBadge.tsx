@@ -26,7 +26,11 @@ const documents: Record<string, [string, string]> = {
   'Architectural Drawings': ['blue', 'plan'], 'Field Dimensions': ['purple', 'ruler'],
   Photos: ['cyan', 'image'], Submittals: ['indigo', 'submit']
 };
-export default function ChoiceBadge({ value, kind = 'status' }: { value?: string; kind?: 'status' | 'document' }): React.ReactElement {
+export default function ChoiceBadge({ value, kind = 'status' }: { value?: string; kind?: 'status' | 'document' | 'drafter' }): React.ReactElement {
+  if (kind === 'drafter') {
+    const unassigned = !value?.trim() || value === 'Not Assigned';
+    return <span className={`choiceBadge drafterBadge ${unassigned ? 'tone-red' : 'tone-drafter'}`}><span>{unassigned ? 'Not Assigned' : value}</span></span>;
+  }
   const [tone, icon] = (kind === 'status' ? statuses : documents)[value || ''] || ['neutral', 'question'];
   return <span className={`choiceBadge tone-${tone}`}><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d={paths[icon]} /></svg><span>{value || 'Not set'}</span></span>;
 }

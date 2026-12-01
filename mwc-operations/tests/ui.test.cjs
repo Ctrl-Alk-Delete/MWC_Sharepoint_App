@@ -31,6 +31,8 @@ const permissions = { High: '0', Low: '7' };
 const job = { Id: 7, Job_x0020_Number: '00127', Job_x0020_Name: 'Test Library', Status: '1 Drafting', FileRef: config.jobsRoot + '/Test Library', FileDirRef: config.jobsRoot, ContentTypeId: config.jobContentTypeId, EffectiveBasePermissions: permissions, 'odata.etag': '"3"' };
 const calls = [];
 const service = {
+  drafterMetadata: async () => ({ choices: ['Ryan M', 'Anthony D', 'Not Assigned'], required: false, readOnly: false }),
+  saveJobDrafter: async (job, drafter) => ({ ...job, Drafter: drafter, 'odata.etag': '"4"' }),
   sharingDialogUrl: async (_job, file) => config.siteUrl + '/_layouts/15/sharedialog.aspx?listItemId=' + file.Id,
   statusMetadata: async () => ({ choices: ['1 Drafting', '5 Complete'], required: false, readOnly: false }),
   saveJobStatus: async (job, status) => ({ ...job, Status: status, 'odata.etag': '"4"' }),
@@ -130,9 +132,9 @@ test('permission denial and duplicate job number suppress edit actions', async (
   assert.match(container.textContent, /Duplicate Job Number/);
 });
 
-test('home has compact navigation before the eight-column job table and no installation-date column', async () => {
+test('home has compact navigation before the nine-column job table and no installation-date column', async () => {
   await mount({ mode: 'home' });
-  assert.deepEqual([...container.querySelectorAll('.jobsTable th')].map(node => node.textContent), ['Job Number', 'Job Name', 'Status', 'Quartz', 'Tax', 'In-Walls', 'Note', 'Directions']);
+  assert.deepEqual([...container.querySelectorAll('.jobsTable th')].map(node => node.textContent), ['Job Number', 'Job Name', 'Status', 'Drafter', 'Quartz', 'Tax', 'In-Walls', 'Note', 'Directions']);
   assert.ok(container.querySelector('.navigationStrip').compareDocumentPosition(container.querySelector('#jobsHeading')) & window.Node.DOCUMENT_POSITION_FOLLOWING);
   assert.equal(container.querySelector('.hero'), null);
 });
@@ -678,6 +680,16 @@ test('production CSS Modules apply fixed positioning to the rendered file menu',
       assert.equal(window.getComputedStyle(menu.querySelector('button')).display, 'flex');
       assert.equal(window.getComputedStyle(menu.querySelector('button')).alignItems, 'center');
       assert.equal(container.querySelector('main').contains(menu), true);
+      await React.act(async () => root.unmount()); root = undefined;
+      await mount({ mode: 'home', service: { ...service, jobs: async () => ({ items: [{ ...job, Job_x0020_Number: undefined, Note: undefined }] }) } });
+      container.querySelector('main').className = styles.locals.operations;
+      const columns = [...container.querySelectorAll('.jobsTable col')];
+      assert.equal(columns.length, container.querySelectorAll('.jobsTable th').length);
+      const widths = columns.map(column => parseFloat(window.getComputedStyle(column).width));
+      assert.ok(widths.every(width => width > 0), 'every column including Directions receives space');
+      assert.equal(widths.reduce((total, width) => total + width, 0), 100);
+      assert.match(container.querySelector('.jobsTable tbody tr').textContent, /Missing number/);
+      assert.match(container.querySelector('.jobsTable tbody tr td:last-child').textContent, /Address unavailable/);
     } finally { sheet.remove(); }
   } finally { fs.rmSync(temporary, { recursive: true, force: true }); }
 });
@@ -872,4 +884,83 @@ test('narrow desktop notes and permission-aware file commands remain editable', 
   await resize(false); await resize(true); assert.equal(container.querySelector('.editForm textarea').value, 'Narrow note');
   await click(button('Save note')); assert.equal(calls.find(call => call[0] === 'saveNote')[2].Note, 'Narrow note');
   await click(button('Actions')); assert.equal(button('Rename').disabled, false); assert.equal(button('Delete').disabled, true);
+});
+
+const drafterButton = () => container.querySelector('button[aria-label="Edit Drafter for Test Library"]');
+test('Drafter badges use no icons, red unassigned values and one slate assigned palette', () => {
+  const { renderToStaticMarkup } = require('react-dom/server'); const Badge = require('../src/webparts/operations/components/ChoiceBadge.tsx').default;
+  for (const value of [undefined, '', '   ', 'Not Assigned', 'Ryan M', 'Anthony D', 'Legacy person']) {
+    const html = renderToStaticMarkup(React.createElement(Badge, { kind: 'drafter', value }));
+    assert.doesNotMatch(html, /<svg/); assert.match(html, !value?.trim() || value === 'Not Assigned' ? /tone-red/ : /tone-drafter/);
+    assert.ok(html.includes(!value?.trim() || value === 'Not Assigned' ? 'Not Assigned' : value));
+  }
+});
+
+test('Drafter follows Status, saves only after Save, updates in place and distinguishes clearing from Not Assigned', async () => {
+  let saves = []; let reads = 0;
+  await mount({ mode: 'home', service: { ...service, jobs: async () => { reads++; return { items: [job] }; }, saveJobDrafter: async (original, value) => { saves.push(value); return { ...original, Drafter: value }; } } });
+  assert.equal(container.querySelectorAll('th')[3].textContent, 'Drafter');
+  assert.match(drafterButton().textContent, /Not Assigned/); assert.equal(saves.length, 0);
+  await click(drafterButton()); assert.equal(container.querySelector('.drafterEditor option[value=""]').textContent, 'Clear assignment');
+  assert.ok(container.querySelector('.drafterEditor option[value="Not Assigned"]'));
+  await statusValue('Ryan M'); assert.equal(saves.length, 0); await click(button('Save'));
+  assert.deepEqual(saves, ['Ryan M']); assert.match(drafterButton().textContent, /Ryan M/); assert.equal(document.activeElement, drafterButton()); assert.equal(reads, 1);
+  assert.ok(button('Refresh jobs')); assert.match(statusButton().textContent, /1 Drafting/);
+  await click(drafterButton()); await statusValue(''); await click(button('Save'));
+  assert.deepEqual(saves, ['Ryan M', '']); assert.match(drafterButton().textContent, /Not Assigned/);
+  await click(drafterButton()); await statusValue('Not Assigned'); await click(button('Save'));
+  assert.deepEqual(saves, ['Ryan M', '', 'Not Assigned']); assert.equal(reads, 1);
+});
+
+test('Status and Drafter share one editor and protect drafts before switching fields, rows or navigation', async () => {
+  await mount({ mode: 'home' }); await click(drafterButton()); await statusValue('Ryan M');
+  await click(statusButton()); assert.match(container.textContent, /Unsaved Drafter/); await click(button('Keep editing'));
+  assert.equal(container.querySelector('.drafterEditor select').value, 'Ryan M'); assert.equal(container.querySelectorAll('.statusEditor').length, 1);
+  await click(statusButton()); await click(button('Discard changes')); assert.equal(container.querySelector('.drafterEditor'), null);
+  await statusValue('5 Complete'); await click(drafterButton()); assert.match(container.textContent, /Unsaved Status/);
+  await click(button('Discard changes')); assert.ok(container.querySelector('.drafterEditor'));
+  await statusValue('Ryan M');
+  const unload = new window.Event('beforeunload', { cancelable: true }); window.dispatchEvent(unload); assert.equal(unload.defaultPrevented, true);
+  await input(container.querySelector('input[type=search]'), 'Other'); await click(button('Search jobs')); assert.ok(button('Keep editing')); await click(button('Keep editing'));
+  await click(container.querySelector('input[type=checkbox]')); assert.ok(button('Keep editing')); await click(button('Keep editing'));
+  await click(container.querySelector('.jobLink')); assert.ok(button('Discard changes')); assert.equal(container.querySelector('dialog[open]'), null);
+  await click(button('Keep editing')); await resize(true); assert.equal(container.querySelector('.drafterEditor select').value, 'Ryan M'); assert.equal(button('Save').disabled, false);
+  await resize(false); await click(button('Cancel')); assert.equal(document.activeElement, drafterButton());
+});
+
+test('Drafter failure preserves draft/error across layout changes; saving blocks transitions', async () => {
+  let rejectSave;
+  await mount({ mode: 'home', service: { ...service, saveJobDrafter: () => new Promise((_resolve, reject) => { rejectSave = reject; }) } });
+  await click(drafterButton()); await statusValue('Ryan M'); await click(button('Save'));
+  await click(statusButton()); assert.match(container.textContent, /Please wait/); assert.ok(container.querySelector('.drafterEditor')); assert.equal(button('Cancel').disabled, true);
+  await React.act(async () => rejectSave(new Error('Someone changed this job'))); await flush();
+  await resize(true); assert.match(container.querySelector('.drafterEditor').textContent, /Someone changed/); assert.equal(container.querySelector('.drafterEditor select').value, 'Ryan M');
+  await resize(false); assert.equal(button('Save').disabled, false); await click(button('Cancel'));
+});
+
+test('Drafter respects configured constraints, legacy choices, permissions and mobile policy', async () => {
+  const scenarios = [
+    { metadata: { choices: ['Ryan M', 'Not Assigned'], required: true, readOnly: false }, job: { ...job, Drafter: 'Ryan M' } },
+    { metadata: { choices: ['Ryan M'], required: false, readOnly: false }, job: { ...job, Drafter: 'Legacy person' } },
+    { metadata: { choices: ['Ryan M'], required: false, readOnly: true }, job },
+    { metadata: { choices: ['Ryan M'], required: false, readOnly: false }, job: { ...job, EffectiveBasePermissions: { High: '0', Low: '1' } } },
+    { metadata: { choices: ['Ryan M'], required: false, readOnly: false }, job, mobile: true }
+  ];
+  for (const scenario of scenarios) {
+    if (scenario.mobile) device(true);
+    await mount({ mode: 'home', service: { ...service, jobs: async () => ({ items: [scenario.job] }), drafterMetadata: async () => scenario.metadata } });
+    if (scenario.metadata.readOnly || scenario.mobile || scenario.job.EffectiveBasePermissions.Low === '1') assert.equal(drafterButton(), null);
+    else {
+      await click(drafterButton()); const select = container.querySelector('.drafterEditor select');
+      if (scenario.metadata.required) assert.equal(select.querySelector('option[value=""]'), null);
+      else assert.match(select.querySelector('option[value="Legacy person"]').textContent, /existing value/);
+    }
+    await React.act(async () => root.unmount()); root = undefined; device();
+  }
+});
+
+test('narrow desktop cards can start Drafter editing and retain the Status icon', async () => {
+  media.matches = true; await mount({ mode: 'home' });
+  assert.ok(container.querySelector('.jobCard')); assert.ok(statusButton().querySelector('svg')); assert.equal(drafterButton().querySelector('svg'), null);
+  await click(drafterButton()); await statusValue('Anthony D'); await click(button('Save')); assert.match(drafterButton().textContent, /Anthony D/);
 });

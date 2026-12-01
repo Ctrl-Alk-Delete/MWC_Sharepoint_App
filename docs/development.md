@@ -836,3 +836,71 @@ wide tablet/phone read-only behavior, permissions and PDF actions. Confirm the
 existing disposable-file recycling AND native restoration acceptance checks
 before production rollout. No live edits, deployment, commit, push or merge were
 performed for this revision.
+
+## 1.8.7 / 1.8.7.0: Drafter badges and inline editing
+
+Find a Job now shows Drafter immediately after Status in the desktop table and
+compact cards. Assigned names share light slate #e8ecf3 with dark #363f59 text;
+blank/whitespace-only values and the exact stored Not Assigned choice use the
+existing red palette and display Not Assigned. Drafter badges have no SVG/icons;
+Status retains its icons/colors. Rendering never writes or normalizes values.
+
+Status and Drafter share one Home editor and one draft guard, including cell/row
+switching, search, filters, refresh, workspace entry, native same-window links,
+unload and in-progress saves. Drafts/errors and select focus survive resizing.
+Cancel and successful save restore the originating field's badge focus. Optional
+Drafter fields offer Clear assignment separately from the stored Not Assigned
+choice; required fields cannot be cleared. Unfamiliar existing values remain
+selectable without adding choices. Phone/tablet/unknown-device, configuration,
+item permission and live field read-only restrictions remain enforced.
+
+ChoiceField metadata and cached drafterMetadata() are shared between Home and
+workspace metadata. Home requests only Status/Drafter metadata, not unrelated
+workspace fields. saveJobDrafter validates the current top-level parent, unchanged
+item identity/location, permission, ETag, field constraints and desktop eligibility
+before a single conditional Drafter-only MERGE. Missing/duplicate Job Numbers do
+not block this direct parent edit. A refreshed job updates in place and offers
+Refresh jobs; filtering, ordering, loaded rows and continuation state remain until
+explicit refresh. Failed saves retain drafts and never retry automatically.
+Workspace Drafter remains in the existing Edit job form, with no new inline editor.
+
+Validation: automated tests cover badge values/no icons/contrast, placement,
+metadata caching and retry, Drafter-only writes, optional clearing, constraints,
+permissions/conflicts/failures/device policy, shared-editor navigation/unload,
+resizing, save blocking, focus restoration and table/card behavior. Local synthetic
+browser checks confirmed table placement, separate Clear assignment/Not Assigned
+choices, unsaved-Drafter protection when selecting Status, red icon-free blank
+badge, slate icon-free assigned badge, draft retention through a 500px card layout
+and successful save/focus restoration. No SharePoint changes were performed.
+
+Release gate: install the candidate on the SharePoint test pages; verify assigned,
+blank and Not Assigned values, real conditional saves, field-only changes,
+permissions and both layouts. Existing recycling AND native restoration acceptance
+requirements remain in force before production rollout. No new settings, schema
+changes, dependencies or permissions. This revision is not deployed, committed,
+pushed or merged by the implementation task.
+Final 1.8.7 validation: all 141 tests, TypeScript, lint, production packaging and synthetic local browser checks passed. The existing contrast test was updated to include the new twelfth badge palette and then all checks rerun. Actual SharePoint test-page saves and rollout remain pending.
+
+## 1.8.8 / 1.8.8.0: job finder row-height correction
+
+Adding Drafter increased Find a Job to nine columns, but the fixed-layout CSS
+still assigned the full 100% width to the first eight columns. Directions collapsed
+to effectively zero width, causing Address unavailable to wrap character by
+character and inflate rows. Missing Job Number was incidental, not the cause.
+
+Home now declares a named nine-column colgroup alongside its headers; widths are
+assigned by column name instead of positional header selectors. All nine columns
+receive positive widths totalling 100%. No fixed row height or text clipping was
+introduced. The synthetic first preview job now has no number/address/drafter/note
+to reproduce this case. The production CSS Modules regression checks column
+coverage, nonzero widths and total allocation using that representative row.
+
+Validation: all 141 tests, TypeScript, lint, production packaging and local browser
+checks passed. Before correction the synthetic Directions cell measured about
+0.05px and the first row 366px tall; afterward it measured 93px and the row 92px
+at the same viewport. Desktop checks around 1,026px and 2,400px confirmed normal
+row heights (108px and 78px). Existing Drafter/status editors and compact card
+behavior are retained. No SharePoint data, schemas or permissions changed.
+Install the candidate on the SharePoint test page before production rollout;
+existing recycling/restoration acceptance still applies. No deployment, commit,
+push or merge was performed.

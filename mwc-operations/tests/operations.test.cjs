@@ -27,7 +27,7 @@ function fixture(options = {}) {
     if (parsed.pathname.includes('UTCToLocalTime')) return reply({ value: '2026-11-17T00:00:00' });
     if (parsed.pathname.includes('LocalTimeToUTC')) return reply({ value: '2026-11-18T06:00:00Z' });
     if (parsed.pathname.includes("getbyinternalnameortitle('Status')")) return reply({ Choices: ['1 Drafting', '5 Complete'], ...options.statusField });
-    if (parsed.pathname.includes("getbyinternalnameortitle('Drafter')")) return reply({ Choices: ['Ryan M'] });
+    if (parsed.pathname.includes("getbyinternalnameortitle('Drafter')")) return reply({ Choices: ['Ryan M', 'Not Assigned'], ...options.drafterField });
     if (parsed.pathname.includes("getbyinternalnameortitle('Document_x0020_Type')")) return reply({ Choices: ['Architectural Drawings', 'Photos'], Required: false, ReadOnlyField: false, FillInChoice: false, ...options.documentField });
     if (parsed.pathname.includes(`guid'${config.notesListId}'`)) {
       if (parsed.pathname.endsWith('/items(19)')) return reply({ ...note, ...options.note });
@@ -400,7 +400,7 @@ test('all badge text palettes meet normal-text contrast on their light surfaces'
   const css = fs.readFileSync(require('node:path').join(__dirname, '../src/webparts/operations/components/Operations.module.scss'), 'utf8');
   const luminance = hex => { const values = hex.match(/../g).map(channel => parseInt(channel, 16) / 255).map(value => value <= .04045 ? value / 12.92 : ((value + .055) / 1.055) ** 2.4); return values[0] * .2126 + values[1] * .7152 + values[2] * .0722; };
   const palettes = [...css.matchAll(/\.tone-\w+ \{ background: #([a-f0-9]{6}); color: #([a-f0-9]{6});/g)];
-  assert.equal(palettes.length, 11);
+  assert.equal(palettes.length, 12);
   for (const [, background, foreground] of palettes) assert.ok((luminance(background) + .05) / (luminance(foreground) + .05) >= 4.5, foreground);
 });
 
@@ -663,7 +663,7 @@ test('device policy recognizes desktops, gives mobile signals precedence and def
 
 test('all custom write entry points use the shared device/configuration policy independent of layout width', async () => {
   const invoke = [
-    service => service.saveJob(job, draft), service => service.saveJobStatus(job, '1 Drafting'),
+    service => service.saveJob(job, draft), service => service.saveJobStatus(job, '1 Drafting'), service => service.saveJobDrafter(job, 'Ryan M'),
     service => service.saveNote(job, { Note: 'New', Resolution: '', Hide: false }),
     service => service.saveDocumentType(job, file, 'Photos'), service => service.renameFile(job, file, 'New'),
     service => service.recycleFile(job, file)
@@ -684,5 +684,51 @@ test('all custom write entry points use the shared device/configuration policy i
   for (const call of invoke) {
     const disabled = fixture({ editingBlocked: () => !devicePolicy.canEditOnDevice(false, desktopDevices[0]) });
     await assert.rejects(call(disabled.service), /Custom editing is unavailable/); assert.equal(disabled.calls.length, 0);
+  }
+});
+
+test('Drafter saves whitelist the field, preserve exact choices and do not depend on Job Number associations', async () => {
+  for (const number of ['', '00127']) {
+    const parent = { ...job, Job_x0020_Number: number, Drafter: 'Not Assigned', Status: '4 Production', Note: 'Keep' };
+    const { service, calls } = fixture({ job: parent, duplicates: true });
+    const saved = await service.saveJobDrafter(parent, 'Ryan M'); assert.equal(saved.Id, parent.Id);
+    const writes = calls.filter(call => call.method === 'POST'); assert.equal(writes.length, 1);
+    assert.deepEqual(writes[0].body, { Drafter: 'Ryan M' }); assert.equal(writes[0].headers['IF-MATCH'], parent['odata.etag']);
+    assert.equal(writes[0].headers['X-HTTP-Method'], 'MERGE'); assert.ok(!calls.some(call => call.url.searchParams.has('$filter')));
+  }
+  const blank = fixture(); await blank.service.saveJobDrafter(job, ''); assert.deepEqual(blank.calls.find(call => call.method === 'POST').body, { Drafter: null });
+  const unassigned = fixture(); await unassigned.service.saveJobDrafter(job, 'Not Assigned'); assert.deepEqual(unassigned.calls.find(call => call.method === 'POST').body, { Drafter: 'Not Assigned' });
+});
+
+test('Drafter metadata loads only its own field and shares its cache with workspace metadata', async () => {
+  const { service, calls } = fixture({ drafterField: { Choices: { results: ['Ryan M', 'Not Assigned'] }, Required: true } });
+  const [first, second] = await Promise.all([service.drafterMetadata(), service.drafterMetadata()]);
+  assert.deepEqual(first, { choices: ['Ryan M', 'Not Assigned'], required: true, readOnly: false }); assert.equal(first, second);
+  assert.equal(calls.length, 1); assert.equal(calls[0].url.searchParams.get('$select'), 'Choices,Required,ReadOnlyField');
+  const metadata = await service.metadata(); assert.deepEqual(metadata.drafters, first.choices);
+  assert.equal(calls.filter(call => call.url.pathname.includes("getbyinternalnameortitle('Drafter')")).length, 1);
+  const invalid = fixture({ drafterField: { Choices: ['Ryan M', 2] } });
+  await assert.rejects(invalid.service.drafterMetadata(), /unavailable/); await assert.rejects(invalid.service.drafterMetadata());
+  assert.equal(invalid.calls.length, 2, 'failed metadata loads can be retried');
+});
+
+test('Drafter saves enforce live permissions, versions, field constraints and desktop guards', async () => {
+  for (const options of [
+    { job: { EffectiveBasePermissions: { High: '0', Low: '1' } } }, { job: { 'odata.etag': '"99"' } },
+    { job: { FileRef: job.FileRef + ' moved' } }, { job: { ContentTypeId: '0x0101' } },
+    { drafterField: { Required: true }, value: '' }, { drafterField: { ReadOnlyField: true } }, { value: 'Unconfigured person' },
+    { editingBlocked: () => true }
+  ]) {
+    const { service, calls } = fixture(options);
+    await assert.rejects(service.saveJobDrafter(job, options.value === undefined ? 'Ryan M' : options.value));
+    assert.ok(calls.every(call => call.method === 'GET'));
+  }
+  const legacyJob = { ...job, Drafter: 'Legacy person' }; const legacy = fixture({ job: legacyJob });
+  await legacy.service.saveJobDrafter(legacyJob, 'Legacy person'); assert.deepEqual(legacy.calls.find(call => call.method === 'POST').body, { Drafter: 'Legacy person' });
+  let checks = 0; const switched = fixture({ editingBlocked: () => ++checks > 1 });
+  await assert.rejects(switched.service.saveJobDrafter(job, 'Ryan M'), /Custom editing/); assert.ok(switched.calls.every(call => call.method === 'GET'));
+  for (const writeStatus of [403, 409, 412, 429, 503]) {
+    const failed = fixture({ writeStatus }); await assert.rejects(failed.service.saveJobDrafter(job, 'Ryan M'));
+    assert.equal(failed.calls.filter(call => call.method === 'POST').length, 1);
   }
 });

@@ -9,18 +9,20 @@ import type { DocumentItem, Job, JobNote, OperationsData } from '../src/webparts
 const permissions = { High: '0', Low: '15' };
 const names = ['Northside Library — Reception & Casework', 'Oak Park Medical Center', 'West Loop Office Renovation', 'Cedar Grove Community Center'];
 const jobs: Job[] = names.map((name, index) => ({
-  Id: index + 1, Job_x0020_Number: `00${127 + index}`, Job_x0020_Name: name,
+  Id: index + 1, Job_x0020_Number: index === 0 ? undefined : `00${127 + index}`, Job_x0020_Name: name,
   Status: ['1 Drafting', '2 Out For Review', '4 Production', '5 Complete'][index],
   FileRef: `${defaultConfig.jobsRoot}/${127 + index}`, FileDirRef: defaultConfig.jobsRoot,
   ContentTypeId: defaultConfig.jobContentTypeId, EffectiveBasePermissions: permissions,
-  FileLeafRef: `${127 + index} Job folder`, Quartz: index === 1 ? 'No' : 'Quartz', Tax: 'Tax', In_x002d_Wall: index === 2 ? '' : 'In-Wall Brackets', Street_x0020_Address: '100 Main Street', City: 'Chicago', State: 'IL', Zip: '60601',
-  Drafter: 'Ryan M', Install_x0020_Date: '2026-12-08T06:00:00Z', installationDateLocal: '2026-12-08',
-  FieldValuesAsText: { Install_x0020_Date: 'Dec 8, 2026' }, Note: 'Coordinate field measurements before releasing casework.',
+  FileLeafRef: `${127 + index} Job folder`, Quartz: index === 1 ? 'No' : 'Quartz', Tax: 'Tax', In_x002d_Wall: index === 2 ? '' : 'In-Wall Brackets', Street_x0020_Address: index === 0 ? undefined : '100 Main Street', City: index === 0 ? undefined : 'Chicago', State: index === 0 ? undefined : 'IL', Zip: index === 0 ? undefined : '60601',
+  Drafter: index === 0 ? undefined : 'Ryan M', Install_x0020_Date: '2026-12-08T06:00:00Z', installationDateLocal: '2026-12-08',
+  FieldValuesAsText: { Install_x0020_Date: 'Dec 8, 2026' }, Note: index === 0 ? undefined : 'Coordinate field measurements before releasing casework.',
   'odata.etag': '"1"'
 }));
 const notes: JobNote[] = [{ Id: 1, JobNumber: '00127', Note: 'Confirm access with the superintendent before the site visit.', Resolution: '', Hide: false, EffectiveBasePermissions: permissions }];
 const folders = new Map<string, DocumentItem[]>();
 const service: OperationsData = {
+  drafterMetadata: async () => ({ choices: ['Ryan M', 'Anthony D', 'Nick K', 'Not Assigned', 'Ryan W'], required: false, readOnly: false }),
+  saveJobDrafter: async (job, drafter) => { const current = jobs.find(item => item.Id === job.Id)!; current.Drafter = drafter; return { ...current }; },
   sharingDialogUrl: async () => { throw new Error('Native SharePoint sharing cannot be verified in this local preview. Install the candidate on the SharePoint test site.'); },
   statusMetadata: async () => ({ choices: ['0 Recurring', '1 Drafting', '2 Out For Review', '2.1 Revise & Resubmit', '3 Need To Measure', '4 Production', '5 Complete'], required: false, readOnly: false }),
   saveJobStatus: async (job, status) => { const current = jobs.find(item => item.Id === job.Id)!; current.Status = status; return { ...current }; },

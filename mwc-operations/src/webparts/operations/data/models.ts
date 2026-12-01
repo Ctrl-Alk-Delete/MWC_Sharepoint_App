@@ -16,7 +16,8 @@ export interface DocumentItem { Id: number; FileLeafRef: string; FileRef: string
   Document_x0020_Type?: string; EffectiveBasePermissions?: Permissions; '@odata.etag'?: string; 'odata.etag'?: string; }
 export interface FileActions { fileUrl: string; browserUrl: string; sharePointUrl: string; previewUrl?: string; imageUrl?: string; appUrl?: string; previewMessage?: string; pdfAppUrl?: string; pdfAppMessage?: string; }
 export interface Page<T> { items: T[]; next?: string; }
-export interface StatusField { choices: string[]; required: boolean; readOnly: boolean; }
+export interface ChoiceField { choices: string[]; required: boolean; readOnly: boolean; }
+export type StatusField = ChoiceField;
 export interface NoteDraft { Note: string; Resolution: string; Hide: boolean; }
 export interface JobDraft { Job_x0020_Name: string; Status: string; Drafter: string; Install_x0020_Date: string; Note: string; }
 export interface WorkflowLink { key: string; label: string; url: string; jobField?: string; }
@@ -33,6 +34,8 @@ export type RecycleResult = { state: 'verified' | 'pending'; recycleBinId: strin
 export interface OperationsData {
   statusMetadata(): Promise<StatusField>;
   saveJobStatus(job: Job, status: string): Promise<Job>;
+  drafterMetadata(): Promise<ChoiceField>;
+  saveJobDrafter(job: Job, drafter: string): Promise<Job>;
   jobs(search: string, includeCompleted: boolean, next?: string): Promise<Page<Job>>;
   job(id: number): Promise<Job>;
   documents(job: Job, folder: string, next?: string): Promise<Page<DocumentItem>>;
