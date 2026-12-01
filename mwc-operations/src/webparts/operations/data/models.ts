@@ -29,6 +29,7 @@ export interface Metadata { statuses: string[]; drafters: string[]; notesPermiss
   documentType: { choices: string[]; required: boolean; readOnly: boolean; fillIn: boolean }; }
 export interface HttpResponse { ok: boolean; status: number; json(): Promise<unknown>; }
 export interface Transport { request(url: string, method: 'GET' | 'POST', headers?: Record<string, string>, body?: string): Promise<HttpResponse>; }
+export type RecycleResult = { state: 'verified' | 'pending'; recycleBinId: string } | { state: 'unknown' };
 export interface OperationsData {
   statusMetadata(): Promise<StatusField>;
   saveJobStatus(job: Job, status: string): Promise<Job>;
@@ -36,8 +37,10 @@ export interface OperationsData {
   job(id: number): Promise<Job>;
   documents(job: Job, folder: string, next?: string): Promise<Page<DocumentItem>>;
   fileActions(job: Job, file: DocumentItem): Promise<FileActions>;
+  sharingDialogUrl(job: Job, file: DocumentItem): Promise<string>;
   renameFile(job: Job, file: DocumentItem, baseName: string): Promise<DocumentItem>;
-  recycleFile(job: Job, file: DocumentItem): Promise<void>;
+  recycleFile(job: Job, file: DocumentItem): Promise<RecycleResult>;
+  verifyRecycledFile(job: Job, file: DocumentItem, recycleBinId: string): Promise<RecycleResult>;
   saveDocumentType(job: Job, file: DocumentItem, value: string): Promise<DocumentItem>;
   notes(jobNumber: string, next?: string): Promise<Page<JobNote>>;
   validateAssociation(job: Job): Promise<void>;

@@ -24,7 +24,7 @@ export default function Modal({ open, title, onClose, children, side = false, cl
       if (lockPage) window.scrollTo(scroll.x, scroll.y);
     };
   }, [open, lockPage]);
-  return <dialog ref={ref} className={`modal ${side ? 'sidePanel' : 'previewDialog'} ${className}`} aria-labelledby={titleId} onCancel={event => { event.preventDefault(); if (onEscape) onEscape(); else close.current(); }}>
+  return <dialog ref={ref} className={`modal ${side ? 'sidePanel' : 'previewDialog'} ${className}`} aria-labelledby={titleId} onCancel={event => { event.preventDefault(); event.stopPropagation(); if (onEscape) onEscape(); else close.current(); }}>
     <div className="modalHeading"><h2 ref={heading} id={titleId} tabIndex={-1}>{title}</h2><button type="button" disabled={closeDisabled} aria-label={closeLabel || `Close ${title}`} onClick={() => close.current()}>{closeLabel || 'Close ×'}</button></div>
     {open && children}
   </dialog>;

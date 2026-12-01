@@ -1,7 +1,7 @@
 import type { DocumentItem, FileActions, Job, JobDraft, JobNote, Metadata, NoteDraft, OperationsConfig, OperationsData, Page, Permissions, Transport } from './models';
 import { assertDesktop, assertFolder, assertJob, can, documentUrl, etag, itemsResource, jobFilter, officeAppUrl, quote, safeUrl, renamedFileName } from './rules';
 import { pdfLaunchUrl, type PdfLaunchContext } from './pdfLaunch';
-import type { StatusField } from './models';
+import type { StatusField, RecycleResult } from './models';
 
 const jobFields = 'Id,Job_x0020_Number,Job_x0020_Name,Status,Drafter,Install_x0020_Date,Note,FileRef,FileDirRef,FileLeafRef,ContentTypeId,EffectiveBasePermissions,FieldValuesAsText/Install_x0020_Date,Quartz,Tax,In_x002d_Wall,Street_x0020_Address,City,State,Zip';
 const noteFields = 'Id,JobNumber,Note,Resolution,Hide,EffectiveBasePermissions';
@@ -157,13 +157,48 @@ export class OperationsService implements OperationsData {
       previewUrl: image ? undefined : previewUrl, imageUrl: image ? raw : undefined,
       appUrl: officeAppUrl(current.FileLeafRef, raw), previewMessage: image ? undefined : previewMessage };
   }
+  public async sharingDialogUrl(job: Job, file: DocumentItem): Promise<string> {
+    assertJob(job, this.config); assertFolder(job.FileRef, file.FileRef);
+    if (!Number.isSafeInteger(file.Id) || file.Id <= 0 || file.FSObjType !== 0) throw new Error('Select a file, not a folder.');
+    if (!Number.isSafeInteger(job.Id) || job.Id <= 0) throw new Error('The jobId must be a positive item ID.');
+    // These independent reads need only identity and containment fields. Avoid
+    // the full workspace job read and its installation-date conversion request.
+    const [parentResult, fileResult] = await Promise.all([
+      this.request(this.query(`${this.list(this.config.jobsListId)}/items(${job.Id})`, {
+        $select: 'Id,FileRef,FileDirRef,ContentTypeId'
+      })),
+      this.request(this.query(`${this.list(this.config.jobsListId)}/items(${file.Id})`, {
+        $select: 'Id,FileRef,FileLeafRef,FSObjType'
+      }))
+    ]);
+    const parent = parentResult as unknown as Job;
+    const fresh = fileResult as unknown as DocumentItem;
+    assertJob(parent, this.config);
+    if (parent.Id !== job.Id) throw new Error('The job changed. Reload the workspace.');
+    if (parent.FileRef !== job.FileRef) throw new Error('The job folder moved. Reload the workspace.');
+    assertFolder(parent.FileRef, fresh.FileRef);
+    if (fresh.Id !== file.Id || fresh.FSObjType !== 0 || fresh.FileRef !== file.FileRef || fresh.FileLeafRef !== file.FileLeafRef) throw new Error('The file moved or changed. Refresh the folder before sharing.');
+    if (!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(this.config.jobsListId)) throw new Error('The library identifier is invalid.');
+    // Candidate native route: tenant verification is required before rollout.
+    const dialog = new URL(safeUrl(`${this.config.siteUrl}/_layouts/15/sharedialog.aspx`, this.config.siteUrl));
+    dialog.searchParams.set('listId', `{${this.config.jobsListId}}`);
+    dialog.searchParams.set('listItemId', String(fresh.Id)); dialog.searchParams.set('clientId', 'sharePoint');
+    return dialog.href;
+  }
   private async verifyFileMutation(job: Job, file: DocumentItem, permission: 4 | 8): Promise<string> {
     assertDesktop(this.mobile);
     assertJob(job, this.config); assertFolder(job.FileRef, file.FileRef);
     if (!Number.isSafeInteger(file.Id) || file.Id <= 0 || file.FSObjType !== 0) throw new Error('Select a file, not a folder.');
-    if ((await this.job(job.Id)).FileRef !== job.FileRef) throw new Error('The job folder moved. Reload the workspace.');
+    if (!Number.isSafeInteger(job.Id) || job.Id <= 0) throw new Error('The jobId must be a positive item ID.');
     const url = `${this.list(this.config.jobsListId)}/items(${file.Id})`;
-    const fresh = await this.request(this.query(url, { $select: documentFields })) as unknown as DocumentItem;
+    const [parentResult, fileResult] = await Promise.all([
+      this.request(this.query(`${this.list(this.config.jobsListId)}/items(${job.Id})`, { $select: 'Id,FileRef,FileDirRef,ContentTypeId' })),
+      this.request(this.query(url, { $select: 'Id,FileRef,FileLeafRef,FSObjType,EffectiveBasePermissions' }))
+    ]);
+    const parent = parentResult as unknown as Job;
+    const fresh = fileResult as unknown as DocumentItem;
+    assertJob(parent, this.config);
+    if (parent.Id !== job.Id || parent.FileRef !== job.FileRef) throw new Error('The job folder moved. Reload the workspace.');
     assertFolder(job.FileRef, fresh.FileRef);
     if (fresh.Id !== file.Id || fresh.FSObjType !== 0 || fresh.FileRef !== file.FileRef || fresh.FileLeafRef !== file.FileLeafRef) {
       throw new Error('The file moved or changed. Refresh the folder before trying again.');
@@ -185,11 +220,33 @@ export class OperationsService implements OperationsData {
     if (saved.Id !== file.Id || saved.FSObjType !== 0) throw new Error('Rename completed, but the file could not be verified. Refresh the folder.');
     return saved;
   }
-  public async recycleFile(job: Job, file: DocumentItem): Promise<void> {
+  public async recycleFile(job: Job, file: DocumentItem): Promise<RecycleResult> {
     const url = await this.verifyFileMutation(job, file, 8);
-    // SharePoint REST DELETE recycles recyclable list items. Unlike the recycle()
-    // action, DELETE supports the list item's original ETag as a precondition.
-    await this.request(url, 'POST', { 'IF-MATCH': etag(file), 'X-HTTP-Method': 'DELETE' });
+    assertDesktop(this.mobile);
+    // recycle() returns a receipt. Its ETag enforcement is not documented;
+    // validation above is a preflight check, not an atomic concurrency guarantee.
+    let receipt: unknown;
+    try {
+      const result = await this.request(`${url}/recycle()`, 'POST', { 'Content-Type': 'application/json;odata=nometadata' });
+      receipt = typeof result === 'string' ? result : result.value ?? result.Recycle ?? result.recycle;
+    } catch { return { state: 'unknown' }; }
+    if (typeof receipt !== 'string' || !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(receipt) || /^0{8}-0{4}-0{4}-0{4}-0{12}$/.test(receipt)) return { state: 'unknown' };
+    try { return await this.verifyRecycledFile(job, file, receipt); }
+    catch { return { state: 'pending', recycleBinId: receipt }; }
+  }
+  public async verifyRecycledFile(job: Job, file: DocumentItem, recycleBinId: string): Promise<RecycleResult> {
+    assertJob(job, this.config); assertFolder(job.FileRef, file.FileRef);
+    if (file.FSObjType !== 0 || !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(recycleBinId)) throw new Error('Invalid recycling verification request.');
+    const pending: RecycleResult = { state: 'pending', recycleBinId };
+    try {
+      const entry = await this.request(this.query(`${this.config.siteUrl}/_api/web/RecycleBin('${recycleBinId}')`, { $select: 'Id,LeafName,DirName,ItemState' }));
+      const expected = file.FileRef.slice(0, file.FileRef.lastIndexOf('/')).replace(/^\/+|\/+$/g, '');
+      const site = new URL(this.config.siteUrl).pathname.replace(/^\/+|\/+$/g, '');
+      const directory = typeof entry.DirName === 'string' ? entry.DirName.replace(/^\/+|\/+$/g, '') : undefined;
+      const relative = site && expected.toLowerCase().startsWith(`${site.toLowerCase()}/`) ? expected.slice(site.length + 1) : expected;
+      if (String(entry.Id).toLowerCase() !== recycleBinId.toLowerCase() || entry.LeafName !== file.FileLeafRef || directory === undefined || ![expected, relative].some(path => path.toLowerCase() === directory.toLowerCase()) || ![1, 2].includes(Number(entry.ItemState))) return pending;
+      return { state: 'verified', recycleBinId };
+    } catch { return pending; }
   }
   public async saveDocumentType(job: Job, file: DocumentItem, value: string): Promise<DocumentItem> {
     assertDesktop(this.mobile);

@@ -415,15 +415,7 @@ test('file rename preserves extension and changes only FileLeafRef with original
   assert.equal(writes[0].headers['X-HTTP-Method'], 'MERGE');
   assert.equal(saved.FileLeafRef, "New #100% O'Brien.pdf");
 });
-test('file delete uses conditional list-item DELETE for SharePoint recycling', async () => {
-  const { service, calls } = fixture({ file: { EffectiveBasePermissions: { High: '0', Low: '15' } } });
-  await service.recycleFile(job, file);
-  const writes = calls.filter(call => call.method === 'POST');
-  assert.equal(writes.length, 1);
-  assert.ok(writes[0].url.pathname.endsWith('/items(11)'));
-  assert.equal(writes[0].headers['X-HTTP-Method'], 'DELETE');
-  assert.equal(writes[0].headers['IF-MATCH'], file['odata.etag']);
-});
+
 test('rename and recycle reject stale files, moved files, folders, missing versions and permissions', async () => {
   for (const method of ['renameFile', 'recycleFile']) {
     for (const changes of [
@@ -453,7 +445,8 @@ test('file writes recheck desktop after reads and never repeat failed mutations'
     assert.ok(changed.calls.every(call => call.method === 'GET'));
     for (const status of [403, 409, 412, 429, 503]) {
       const failed = fixture({ writeStatus: status, file: { EffectiveBasePermissions: { High: '0', Low: '15' } } });
-      await assert.rejects(failed.service[method](job, file, 'Changed'));
+      if (method === 'recycleFile') assert.equal((await failed.service[method](job, file)).state, 'unknown');
+      else await assert.rejects(failed.service[method](job, file, 'Changed'));
       assert.equal(failed.calls.filter(call => call.method === 'POST').length, 1);
     }
   }
@@ -495,4 +488,145 @@ test('mobile PDF platform detection includes desktop-mode iPads without using vi
     assert.equal(isMobilePdfPlatform({ userAgent: 'Desktop', platform, maxTouchPoints: 0 }), false);
   }
   assert.equal(isMobilePdfPlatform({ userAgent: 'Desktop', platform: 'Win32', maxTouchPoints: 10 }), false);
+});
+
+test('native sharing URL uses the configured web, library and verified item, with read-only requests only', async () => {
+  const nested = { ...file, FileRef: job.FileRef + '/Plans #1 100%/A & B.pdf', FileLeafRef: 'A & B.pdf', EffectiveBasePermissions: { High: '0', Low: '1' } };
+  const { service, calls } = fixture({ file: nested, mobile: () => true });
+  const url = new URL(await service.sharingDialogUrl(job, nested));
+  assert.equal(url.origin + url.pathname, config.siteUrl + '/_layouts/15/sharedialog.aspx');
+  assert.equal(url.searchParams.get('listId'), '{' + config.jobsListId + '}');
+  assert.equal(url.searchParams.get('listItemId'), String(file.Id)); assert.equal(url.searchParams.get('clientId'), 'sharePoint');
+  assert.equal(url.searchParams.size, 3); assert.equal(url.hash, '');
+  assert.ok(calls.every(call => call.method === 'GET'));
+});
+
+test('sharing revalidates the job and file and rejects folders, unrelated or moved records', async () => {
+  for (const changes of [{ Id: 12 }, { FSObjType: 1 }, { FileRef: config.jobsRoot + '/Other/Plan.pdf' }, { FileLeafRef: 'Renamed.pdf' }]) {
+    const { service, calls } = fixture({ file: changes });
+    await assert.rejects(service.sharingDialogUrl(job, file)); assert.ok(calls.every(call => call.method === 'GET'));
+  }
+  await assert.rejects(fixture().service.sharingDialogUrl(job, { ...file, FSObjType: 1 }), /file/);
+  await assert.rejects(fixture().service.sharingDialogUrl(job, { ...file, Id: 0 }), /file/);
+  await assert.rejects(fixture({ job: { FileRef: job.FileRef + ' moved' } }).service.sharingDialogUrl(job, file), /folder moved/);
+});
+
+test('sharing targets the data site rather than the page hosting site', async () => {
+  const source = { ...config, siteUrl: 'https://midwestwc.sharepoint.com/sites/Data', jobsRoot: '/sites/Data/Jobs' };
+  const parent = { ...job, FileRef: source.jobsRoot + '/00127', FileDirRef: source.jobsRoot };
+  const document = { ...file, FileRef: parent.FileRef + '/Plan.pdf' };
+  const { service, calls } = fixture({ config: source, job: parent, file: document });
+  assert.equal(new URL(await service.sharingDialogUrl(parent, document)).pathname, '/sites/Data/_layouts/15/sharedialog.aspx');
+  assert.ok(calls.every(call => call.url.pathname.startsWith('/sites/Data/')));
+});
+
+test('sharing starts minimal parent and file reads together without workspace date conversion', async () => {
+  const started = []; const pending = [];
+  const transport = { request(url, method) {
+    const parsed = new URL(url); started.push({ url: parsed, method });
+    return new Promise(resolve => pending.push(value => resolve({ ok: true, status: 200, json: async () => value })));
+  } };
+  const service = new OperationsService(config, transport, () => false);
+  const result = service.sharingDialogUrl(job, file);
+  assert.equal(started.length, 2, 'both reads start before either response is available');
+  assert.equal(started[0].url.searchParams.get('$select'), 'Id,FileRef,FileDirRef,ContentTypeId');
+  assert.equal(started[1].url.searchParams.get('$select'), 'Id,FileRef,FileLeafRef,FSObjType');
+  assert.ok(started.every(call => call.method === 'GET' && !call.url.searchParams.has('$expand')));
+  pending[1](file); pending[0]({ ...job, Install_x0020_Date: '2026-11-17T06:00:00Z' });
+  assert.equal(new URL(await result).searchParams.get('listItemId'), String(file.Id));
+  assert.equal(started.length, 2, 'no timezone or other workspace requests');
+});
+
+test('parallel sharing validation still rejects invalid parents and read failures', async () => {
+  for (const changes of [{ ContentTypeId: '0x0101' }, { FileDirRef: job.FileRef }, { Id: 8 }]) {
+    await assert.rejects(fixture({ job: changes }).service.sharingDialogUrl(job, file));
+  }
+  for (const failedId of [job.Id, file.Id]) {
+    const transport = { async request(url) {
+      if (new URL(url).pathname.endsWith(`/items(${failedId})`)) return { ok: false, status: 403, json: async () => ({}) };
+      return { ok: true, status: 200, json: async () => new URL(url).pathname.endsWith(`/items(${job.Id})`) ? job : file };
+    } };
+    await assert.rejects(new OperationsService(config, transport, () => false).sharingDialogUrl(job, file));
+  }
+});
+
+test('rename validates parent and file concurrently with minimal fields before its conditional write', async () => {
+  const reads = []; const pending = []; const writes = [];
+  const transport = { async request(url, method, headers, body) {
+    const parsed = new URL(url);
+    if (method === 'POST') { writes.push({ headers, body: JSON.parse(body) }); return { ok: true, status: 204, json: async () => ({}) }; }
+    reads.push(parsed);
+    if (reads.length <= 2) return new Promise(resolve => pending.push(value => resolve({ ok: true, status: 200, json: async () => value })));
+    return { ok: true, status: 200, json: async () => ({ ...file, FileLeafRef: 'New.pdf', FileRef: job.FileRef + '/New.pdf' }) };
+  } };
+  const result = new OperationsService(config, transport, () => false).renameFile(job, file, 'New');
+  assert.equal(reads.length, 2); assert.equal(writes.length, 0);
+  assert.equal(reads[0].searchParams.get('$select'), 'Id,FileRef,FileDirRef,ContentTypeId');
+  assert.equal(reads[1].searchParams.get('$select'), 'Id,FileRef,FileLeafRef,FSObjType,EffectiveBasePermissions');
+  pending[1](file); pending[0]({ ...job, Install_x0020_Date: '2026-11-17T06:00:00Z' });
+  assert.equal((await result).FileLeafRef, 'New.pdf'); assert.equal(reads.length, 3);
+  assert.equal(writes.length, 1); assert.equal(writes[0].headers['IF-MATCH'], file['odata.etag']);
+});
+
+const recycleId = '12345678-1234-1234-1234-123456789abc';
+function recyclingFixture(options = {}) {
+  const calls = [];
+  const service = new OperationsService(config, { async request(url, method, headers, body) {
+    const parsed = new URL(url); calls.push({ url: parsed, method, headers, body });
+    const reply = value => ({ ok: true, status: 200, json: async () => value });
+    if (method === 'POST') {
+      if (options.interrupted) throw new Error('Connection lost');
+      if (options.status) return { ok: false, status: options.status, json: async () => ({}) };
+      if (options.empty) return { ok: true, status: 204, json: async () => { throw new Error('Empty'); } };
+      return reply(options.receipt === undefined ? { value: recycleId } : options.receipt);
+    }
+    if (parsed.pathname.includes('/RecycleBin(')) {
+      if (options.denied) return { ok: false, status: 403, json: async () => ({}) };
+      return reply({ Id: recycleId, LeafName: file.FileLeafRef, DirName: job.FileRef, ItemState: 1, ...options.entry });
+    }
+    return reply(parsed.pathname.endsWith('/items(7)') ? job : { ...file, EffectiveBasePermissions: { High: '0', Low: '15' } });
+  } }, options.mobile || (() => false));
+  return { service, calls };
+}
+
+test('explicit recycle posts once with JSON headers then verifies the receipt without DELETE', async () => {
+  const { service, calls } = recyclingFixture();
+  assert.deepEqual(await service.recycleFile(job, file), { state: 'verified', recycleBinId: recycleId });
+  const writes = calls.filter(call => call.method === 'POST');
+  assert.equal(writes.length, 1); assert.ok(writes[0].url.pathname.endsWith('/items(11)/recycle()'));
+  assert.equal(writes[0].headers['Content-Type'], 'application/json;odata=nometadata');
+  assert.equal(writes[0].headers['X-HTTP-Method'], undefined); assert.equal(writes[0].body, undefined);
+  assert.ok(calls.at(-1).url.pathname.endsWith(`/RecycleBin('${recycleId}')`));
+});
+
+test('recycle parses verbose, minimal and scalar receipts', async () => {
+  for (const receipt of [{ d: { Recycle: recycleId } }, { d: recycleId }, { value: recycleId }, { Recycle: recycleId }, recycleId]) {
+    assert.equal((await recyclingFixture({ receipt }).service.recycleFile(job, file)).state, 'verified');
+  }
+});
+
+test('empty, invalid and interrupted recycling outcomes are unknown and never repeated', async () => {
+  for (const options of [{ empty: true }, { interrupted: true }, { receipt: {} }, { receipt: { value: 'invalid' } }, { receipt: { value: '00000000-0000-0000-0000-000000000000' } }, { status: 503 }]) {
+    const { service, calls } = recyclingFixture(options);
+    assert.deepEqual(await service.recycleFile(job, file), { state: 'unknown' });
+    assert.equal(calls.filter(call => call.method === 'POST').length, 1);
+    assert.equal(calls.filter(call => call.url.pathname.includes('/RecycleBin(')).length, 0);
+  }
+});
+
+test('verification failures retain receipts, and checking again only reads', async () => {
+  for (const options of [{ denied: true }, { entry: { Id: 'bad' } }, { entry: { LeafName: 'Other.pdf' } }, { entry: { DirName: 'Other' } }, { entry: { ItemState: 0 } }]) {
+    const { service, calls } = recyclingFixture(options);
+    const result = await service.recycleFile(job, file); assert.equal(result.state, 'pending');
+    assert.equal(result.recycleBinId, recycleId);
+    await service.verifyRecycledFile(job, file, recycleId);
+    assert.equal(calls.filter(call => call.method === 'POST').length, 1);
+  }
+});
+
+test('verification accepts source-web-relative directories and nested unusual filenames', async () => {
+  const { service } = recyclingFixture({ entry: { DirName: job.FileRef.slice(new URL(config.siteUrl).pathname.length + 1), ItemState: 2 } });
+  assert.equal((await service.verifyRecycledFile(job, file, recycleId)).state, 'verified');
+  await assert.rejects(service.verifyRecycledFile(job, file, '../bad'));
+  await assert.rejects(service.verifyRecycledFile(job, { ...file, FSObjType: 1 }, recycleId));
 });

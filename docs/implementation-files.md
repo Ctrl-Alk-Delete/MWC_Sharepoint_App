@@ -208,3 +208,44 @@ or production pilot enablement was performed.
 Local browser checks confirmed badge appearance, Status save/focus restoration,
 dirty navigation prompt, workspace badge reuse and Document Type editing. Live
 SharePoint test-site validation remains pending. No schemas or live pages changed.
+
+## Version 1.8.3 native Share test candidate (November 25, 2026)
+
+- `components/FileCommands.tsx`: Share command/icon, retained hover/icon work, workspace surface and deferred focus restoration.
+- `components/FileShare.tsx` (new): titled iframe, loading, error/retry, explicit failure action, cleanup and Back to job.
+- `components/Operations.module.scss`: menu hover/focus/icon layout and sharing frame sizing.
+- `data/models.ts`, `data/OperationsService.ts`: sharingDialogUrl contract, parent/file revalidation and configured-source native route; no sharing writes.
+- `preview/entry.tsx`: explicit local-preview limitation instead of fake native sharing.
+- `tests/operations.test.cjs`, `tests/ui.test.cjs`: source/library/item validation, moved/unrelated items, permissions independence, menu, frame lifecycle, retry and focus regressions.
+- `package.json`, `package-lock.json`, `config/package-solution.json`: npm 1.8.3 / package 1.8.3.0; dependencies unchanged.
+- `docs/development.md`, `docs/implementation-files.md`: candidate release notes, validation limits and modified-file inventory.
+
+Paths above are under `mwc-operations/src/webparts/operations` for components/data,
+and `mwc-operations` for preview, tests and version files. Live native-dialog
+verification is pending with the user; no production rollout, push or merge.
+
+File-action popup adjustment: FileCommands.tsx selects compact/shared popup sizes; WorkspaceSession.tsx supports opting into native dialogs above the embedded workspace; Operations.module.scss defines responsive action/frame sizes; ui.test.cjs verifies a separate Share dialog retains the workspace and restores focus. Release notes updated in development.md.
+Modal.tsx stops cancel-event propagation so Escape closes only the top popup; ui.test.cjs includes the nested Escape regression.
+
+Share preparation optimization: data/OperationsService.ts uses concurrent minimal validation reads; tests/operations.test.cjs verifies concurrency, exactly two requests, selected fields and failure rejection. docs/development.md records performance scope and validation limits.
+
+Rename update: OperationsService.ts parallelizes minimal mutation checks; FileCommands.tsx passes the refreshed file to FileBrowser.tsx, which updates the row in place and presents a dismissible success banner; Operations.module.scss styles the banner. operations.test.cjs/ui.test.cjs cover concurrent checks, conditional writes, no folder reload and notification placement. development.md documents the behavior.
+
+Delete fix: data/OperationsService.ts adds explicit Content-Type to recycleFile; tests/operations.test.cjs asserts the bodyless delete header contract; development.md records the SPHttpClient failure and correction.
+Delete empty-response fix: data/OperationsService.ts skips JSON for successful conditional DELETE; tests/operations.test.cjs covers empty success responses and single dispatch; development.md records the correction.
+
+1.8.4 deletion containment: FileCommands.tsx disables Delete with explanation; OperationsService.ts blocks recycleFile before network access; operations.test.cjs and ui.test.cjs assert blocked deletion; package.json/package-lock.json/package-solution.json increment versions; development.md documents the incident and rollout requirement.
+
+## 1.8.5 verified file recycling candidate
+
+- `data/models.ts`: RecycleResult and read-only verifyRecycledFile contract.
+- `data/OperationsService.ts`: explicit recycle POST, receipt parsing, read-only entry verification, pending/unknown outcomes; removes legacy DELETE response handling.
+- `components/FileCommands.tsx`: re-enabled permission-aware Delete, confirmation, single-submission lock, receipt checking and outcome feedback.
+- `components/FileBrowser.tsx`: verified-success notification links to source-site Recycle Bin; retains current-folder refresh behavior.
+- `preview/entry.tsx`: synthetic recycle result and verification contract.
+- `tests/operations.test.cjs`, `tests/ui.test.cjs`: validation, receipts, unknown outcomes, verification, no destructive DELETE routes, permissions, confirmation, double submission, dismissal and notification checks.
+- `package.json`, `package-lock.json`, `config/package-solution.json`: npm 1.8.5 / package 1.8.5.0, no dependency changes.
+- `docs/development.md`, `docs/implementation-files.md`: behavior, concurrency limitation and manual restore acceptance gate.
+
+Source paths above are under `mwc-operations/src/webparts/operations`; other app
+paths are under `mwc-operations`. User live recycling/restoration is pending.
