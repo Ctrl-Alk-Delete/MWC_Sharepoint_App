@@ -1,10 +1,11 @@
 import * as React from 'react';
 import type { IOperationsProps } from './IOperationsProps';
-import { ErrorMessage, message, PageFooter, usePage, useReadOnly } from './common';
+import { ErrorMessage, message, PageFooter, usePage, useNarrowLayout } from './common';
 import { can, jobName, safeUrl, workspaceUrl } from '../data/rules';
 import { Directions, ExpandableNote } from './JobPresentation';
 import ChoiceBadge from './ChoiceBadge';
 import type { Job, StatusField } from '../data/models';
+import { canEditOnDevice, editingRestriction } from '../data/device';
 import { useWorkspaceGuard, type WorkspaceController, type DraftProtection } from './WorkspaceSession';
 
 export default function Home({ config, service, editingEnabled, onOpenJob, resultsStale, onResultsRefresh, workspaceOpen = false, controllerRef, onProtectionChange }: IOperationsProps & {
@@ -14,8 +15,8 @@ export default function Home({ config, service, editingEnabled, onOpenJob, resul
   const [input, setInput] = React.useState('');
   const [search, setSearch] = React.useState('');
   const [completed, setCompleted] = React.useState(false);
-  const narrow = useReadOnly();
-  const readonly = narrow || !editingEnabled;
+  const narrow = useNarrowLayout();
+  const readonly = !canEditOnDevice(editingEnabled);
   const [field, setField] = React.useState<StatusField>();
   const [fieldError, setFieldError] = React.useState('');
   const [editing, setEditing] = React.useState<Job>();
@@ -67,8 +68,9 @@ export default function Home({ config, service, editingEnabled, onOpenJob, resul
       {draft && !field?.choices.includes(draft) && <option value={draft}>{draft} (existing value)</option>}
       {field?.choices.map(value => <option key={value} value={value}>{value}</option>)}
     </select><div className="actions"><button type="button" disabled={readonly || saving || !dirty} onClick={() => save().catch(() => undefined)}>{saving ? 'Saving status…' : 'Save'}</button><button type="button" disabled={saving} onClick={() => { focusAfter.current = job.Id; setEditing(undefined); setSaveError(''); guard.keep(); }}>Cancel</button></div>
-    {readonly && <p>Your draft is kept. Editing requires desktop mode.</p>}<ErrorMessage error={saveError} />
+    {readonly && <p>Your draft is kept. {editingRestriction(editingEnabled)}</p>}<ErrorMessage error={saveError} />
   </div>;
+  const status = (job: Job): React.ReactElement => editing?.Id === job.Id ? editor(job) : !readonly && field && !field.readOnly && can(job.EffectiveBasePermissions, 4) ? <button ref={element => { buttons.current[job.Id] = element; }} className="badgeButton" type="button" aria-label={`Edit Status for ${jobName(job)}`} aria-describedby={`statusValue-${job.Id}`} onClick={() => transition(() => { setEditing(job); setDraft(job.Status || ''); })}><span id={`statusValue-${job.Id}`}><ChoiceBadge value={job.Status} /></span></button> : <ChoiceBadge value={job.Status} />;
   const openJob = (event: React.MouseEvent<HTMLAnchorElement>, id: number): void => {
     if (!onOpenJob || event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
     event.preventDefault(); transition(() => onOpenJob(id));
@@ -90,20 +92,19 @@ export default function Home({ config, service, editingEnabled, onOpenJob, resul
       <div className="sectionHeading"><h2 id="jobsHeading">Find a Job</h2><label className="check"><input type="checkbox" checked={completed} disabled={saving} onChange={event => { const value = event.target.checked; transition(() => setCompleted(value)); }} /> Include completed jobs</label></div>
       {(resultsStale || stale) && <div className="notice" role="status">Results may have changed. Refresh to reapply filtering and sorting. <button type="button" disabled={saving} onClick={refresh}>Refresh jobs</button></div>}
       {fieldError && <p className="muted">Status editing is unavailable: {fieldError}</p>}
-      {narrow && editing && editor(editing)}
       <form className="search" onSubmit={event => { event.preventDefault(); transition(() => { if (input.trim() === search) page.reload(); else setSearch(input.trim()); setStale(false); }); }}>
         <label htmlFor="jobSearch">Job Name or Job Number</label><div><input id="jobSearch" type="search" value={input} maxLength={255} placeholder="Enter a job number or the beginning of a job name" onChange={event => setInput(event.target.value)} /><button type="submit" className="primary">Search jobs</button>{search && <button type="button" onClick={() => transition(() => { setInput(''); setSearch(''); setStale(false); })}>Clear</button>}</div>
       </form>
       {narrow ? <div className="jobCards">{page.items.map(job => <article className="jobCard" key={job.Id}>
         <div className="sectionHeading"><span>Job {job.Job_x0020_Number || 'Number missing'}</span><Directions job={job} /></div>
-        <h3><a className="jobLink" data-interception="off" href={workspaceUrl(config, job.Id)} onClick={event => openJob(event, job.Id)}>{jobName(job)}</a></h3><ChoiceBadge value={job.Status} />
+        <h3><a className="jobLink" data-interception="off" href={workspaceUrl(config, job.Id)} onClick={event => openJob(event, job.Id)}>{jobName(job)}</a></h3>{status(job)}
         <dl className="classifications"><div><dt>Quartz</dt><dd>{job.Quartz || 'Not set'}</dd></div><div><dt>Tax</dt><dd>{job.Tax || 'Not set'}</dd></div><div><dt>In-Walls</dt><dd>{job.In_x002d_Wall || 'Not set'}</dd></div></dl>
         <strong>Job-level Note</strong><ExpandableNote text={job.Note} label={`job-level note for ${jobName(job)}`} />
       </article>)}</div> : <div className="tableScroll" tabIndex={0} aria-label="Jobs table">
         <table className="jobsTable"><caption className="srOnly">{completed ? 'All jobs' : 'Jobs excluding completed jobs'}</caption><thead><tr>{['Job Number', 'Job Name', 'Status', 'Quartz', 'Tax', 'In-Walls', 'Note', 'Directions'].map(label => <th key={label} scope="col">{label}</th>)}</tr></thead>
           <tbody>{page.items.map(job => <tr key={job.Id}>
             <td>{job.Job_x0020_Number || 'Missing number'}</td><td><a className="jobLink" data-interception="off" href={workspaceUrl(config, job.Id)} onClick={event => openJob(event, job.Id)}>{jobName(job)}</a><span className="subtle">View job &amp; files →</span></td>
-            <td>{editing?.Id === job.Id ? editor(job) : !readonly && field && !field.readOnly && can(job.EffectiveBasePermissions, 4) ? <button ref={element => { buttons.current[job.Id] = element; }} className="badgeButton" type="button" aria-label={`Edit Status for ${jobName(job)}`} aria-describedby={`statusValue-${job.Id}`} onClick={() => transition(() => { setEditing(job); setDraft(job.Status || ''); })}><span id={`statusValue-${job.Id}`}><ChoiceBadge value={job.Status} /></span></button> : <ChoiceBadge value={job.Status} />}</td><td>{job.Quartz || 'Not set'}</td><td>{job.Tax || 'Not set'}</td><td>{job.In_x002d_Wall || 'Not set'}</td>
+            <td>{status(job)}</td><td>{job.Quartz || 'Not set'}</td><td>{job.Tax || 'Not set'}</td><td>{job.In_x002d_Wall || 'Not set'}</td>
             <td><ExpandableNote text={job.Note} label={`job-level note for ${jobName(job)}`} /></td><td><Directions job={job} /></td>
           </tr>)}</tbody>
         </table>

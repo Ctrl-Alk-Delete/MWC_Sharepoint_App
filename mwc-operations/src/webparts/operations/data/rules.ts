@@ -1,6 +1,6 @@
 import type { Job, OperationsConfig, Permissions } from './models';
 
-export const READ_ONLY_WIDTH = 1024;
+export const NARROW_LAYOUT_WIDTH = 1024;
 export const quote = (value: string): string => `'${value.replace(/'/g, "''")}'`;
 export const can = (permissions: Permissions | undefined, flag: 2 | 4 | 8): boolean =>
   !!permissions && (Number(permissions.Low) & flag) === flag;
@@ -9,7 +9,7 @@ export const etag = (item: { '@odata.etag'?: string; 'odata.etag'?: string }): s
   if (!tag || tag === '*') throw new Error('The record version is missing. Reload before editing.');
   return tag;
 };
-export const isMobile = (): boolean => window.matchMedia(`(max-width: ${READ_ONLY_WIDTH}px)`).matches;
+export const isNarrowLayout = (): boolean => window.matchMedia(`(max-width: ${NARROW_LAYOUT_WIDTH}px)`).matches;
 export function safeUrl(input: string, siteUrl: string): string {
   const site = new URL(siteUrl);
   const url = new URL(input, `${siteUrl}/`);
@@ -89,8 +89,8 @@ export function assertJob(job: Job, config: OperationsConfig): void {
     throw new Error('This link does not identify a top-level Job Folder Document Set.');
   }
 }
-export function assertDesktop(check: () => boolean): void {
-  if (check()) throw new Error('Editing is available only above 1,024 pixels. Your draft has been kept.');
+export function assertEditingAllowed(blocked: () => boolean): void {
+  if (blocked()) throw new Error('Custom editing is unavailable on this device or disabled for this web part. Your draft has been kept.');
 }
 export function validateConfig(config: OperationsConfig): void {
   const guid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

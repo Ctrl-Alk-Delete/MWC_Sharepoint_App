@@ -52,7 +52,7 @@ export default function JobHeader({ job, readonly, metadata, metadataError, serv
           <label>Job-level Note<textarea rows={4} value={draft.Note} onChange={event => setDraft({ ...draft, Note: event.target.value })} /></label>
         </fieldset><ErrorMessage error={error} />
         {error && <p><a href={recordUrl.href} target="_blank" rel="noreferrer">Open the current SharePoint record to compare ↗</a></p>}
-        {readonly ? <p>Your draft is kept. Return to desktop width to save.</p> : <div className="actions"><button type="submit" className="primary" disabled={busy}>{busy ? 'Saving…' : 'Save job'}</button><button type="button" disabled={busy} onClick={() => { setDraft(fromJob()); setEditing(false); setError(''); }}>Discard draft</button></div>}
+        {readonly ? <p>Your draft is kept. Custom editing requires a supported desktop device and enabled desktop editing.</p> : <div className="actions"><button type="submit" className="primary" disabled={busy}>{busy ? 'Saving…' : 'Save job'}</button><button type="button" disabled={busy} onClick={() => { setDraft(fromJob()); setEditing(false); setError(''); }}>Discard draft</button></div>}
         <p className="muted">Closing this panel keeps your draft until you leave this page.</p>
       </form>
     </WorkspaceSurface>

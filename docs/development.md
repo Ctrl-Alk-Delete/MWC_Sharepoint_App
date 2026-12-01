@@ -793,3 +793,46 @@ No dependencies, Graph permissions, schema changes, folder/bulk recycling or
 custom restore action. This release does not recover previously missing files.
 
 Final 1.8.5 candidate validation: all 127 tests, TypeScript, lint and production packaging passed. Initial validation found an outdated failed-mutation expectation and lint warnings about ref lock cleanup; both were corrected and checks rerun. Synthetic browser checks confirmed the compact confirmation, success banner/source-site link, retained workspace and Documents focus restoration. No live SharePoint file was recycled or restored, no tenant package installed, and no production deployment/push/merge performed. Live restore acceptance remains pending with the user.
+
+## 1.8.6 / 1.8.6.0: separate responsive layout and device editing
+
+The 1,024px breakpoint selects layout only. Windows, macOS, Linux and ChromeOS
+desktops can edit in narrow/split-screen windows, including touchscreen Windows
+laptops. Android, iPhone/iPod, iPad and desktop-mode iPad signals take precedence
+over desktop tokens. Mobile client hints also block custom editing. Unknown
+devices default to read-only. Detection is best-effort usability policy, not a
+security boundary; SharePoint permission enforcement remains authoritative.
+
+A shared device policy is used by Home/Workspace UI and the SPFx service's
+write guard callback. Existing Enable desktop editing and item permissions still
+apply. Write guards recheck eligibility after async validation. Width helpers
+are explicitly named narrow-layout helpers; assertion messages no longer tell
+users to widen windows. Configuration-disabled, phone/tablet, and unknown-device
+notices are distinguished in the UI. All existing custom writes use the policy:
+job fields, Status, Notes, Document Type, Rename and recycling. Native links and
+native Share keep their behavior. The Windows PDF pilot retains its separate
+width requirement and remains suppressed at 1,024px or less.
+
+Home reuses a single Status control in table rows and stacked cards. Draft,
+validation errors, one-editor behavior and Save/Cancel survive layout changes;
+focus follows the remounted dropdown. Compact editor sizing avoids clipping in
+narrow desktop dialogs. No new settings, dependencies, Graph permissions or
+schema changes; no tablet editing or manual device-mode override.
+
+Validation: all 132 automated tests, TypeScript, lint and production packaging
+passed. Tests cover the device matrix, unknown/configuration restrictions, shared
+service guards for every write entry point, wide mobile read-only UI, narrow
+cards/Status saves, job/note/classification/rename drafts, recycling while resizing,
+permission regressions and the existing width-limited PDF behavior. Initial test
+failures were obsolete width-based expectations and a case-sensitive assertion
+for the previous guard message; those expectations were corrected and checks rerun.
+Synthetic local browser: Status draft retained across 700/1200/500px layouts and
+saved at 500px; job draft retained/saved at 360px with inputs inside the viewport
+and no page horizontal overflow. Device matrix tests use simulated signals;
+physical phone/tablet and live SharePoint validation have not been performed.
+
+Release gate: install the candidate on test pages, validate narrow desktop edits,
+wide tablet/phone read-only behavior, permissions and PDF actions. Confirm the
+existing disposable-file recycling AND native restoration acceptance checks
+before production rollout. No live edits, deployment, commit, push or merge were
+performed for this revision.

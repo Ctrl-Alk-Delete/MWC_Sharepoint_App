@@ -140,6 +140,10 @@
     .separator { color: var(--muted, #596378); }
     .modal { color: var(--bodyText, #242a38); background: var(--panel, #fff); border: 1px solid var(--border, #d9deea); border-radius: 12px; padding: 24px; box-shadow: 0 12px 50px #0004; max-height: 92dvh; max-width: calc(100vw - 32px); }
     .modal::backdrop { background: #161d32a0; }
+    .modal { box-sizing: border-box; overflow: auto; }
+    .editForm, .editForm fieldset, .statusEditor, .classificationEditor { min-width: 0; }
+    .editForm input, .editForm select, .editForm textarea, .statusEditor select, .classificationEditor select { min-width: 0; max-width: 100%; box-sizing: border-box; }
+    .fileSuccess { flex-wrap: wrap; }
     .fileSuccess { position: sticky; top: 0; z-index: 6; display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 16px; margin: 12px 0; background: #edf7ef; color: #20552c; border: 1px solid #a7c9ae; border-radius: 6px; }
     .modal.fileActionDialog { width: 480px; box-sizing: border-box; overflow: auto; }
     .modal.fileShareDialog { width: 760px; }
@@ -229,7 +233,7 @@
     .tone-indigo { background: #e8eaff; color: #3f438a; }
     .badgeButton { padding: 3px; border: 0; background: transparent; text-decoration: none; min-height: 44px; }
     .badgeButton:hover .choiceBadge { box-shadow: 0 0 0 1px currentColor; }
-    .statusEditor { min-width: 210px; max-width: 330px; }
+    .statusEditor { min-width: 0; width: 100%; max-width: 330px; }
     .statusEditor .actions { margin-top: 8px; gap: 8px; }
   }
 }

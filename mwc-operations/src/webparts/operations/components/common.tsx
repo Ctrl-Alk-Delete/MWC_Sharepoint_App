@@ -1,19 +1,19 @@
 import * as React from 'react';
 import type { Page } from '../data/models';
-import { READ_ONLY_WIDTH } from '../data/rules';
+import { NARROW_LAYOUT_WIDTH } from '../data/rules';
 export const message = (error: unknown): string => error instanceof Error ? error.message : 'Unable to complete the request. Please retry.';
 export function ErrorMessage({ error }: { error: string }): React.ReactElement {
   return error ? <div className="error" role="alert">{error}</div> : <></>;
 }
-export function useReadOnly(): boolean {
-  const [readonly, setReadonly] = React.useState(() => window.matchMedia(`(max-width: ${READ_ONLY_WIDTH}px)`).matches);
+export function useNarrowLayout(): boolean {
+  const [narrow, setNarrow] = React.useState(() => window.matchMedia(`(max-width: ${NARROW_LAYOUT_WIDTH}px)`).matches);
   React.useEffect(() => {
-    const query = window.matchMedia(`(max-width: ${READ_ONLY_WIDTH}px)`);
-    const update = (): void => setReadonly(query.matches);
+    const query = window.matchMedia(`(max-width: ${NARROW_LAYOUT_WIDTH}px)`);
+    const update = (): void => setNarrow(query.matches);
     update(); query.addEventListener('change', update);
     return () => query.removeEventListener('change', update);
   }, []);
-  return readonly;
+  return narrow;
 }
 export function usePage<T extends { Id: number }>(loader: (next?: string) => Promise<Page<T>>, automatic?: { limit: number; paused: boolean }): {
   items: T[]; loading: boolean; error: string; next?: string; more: () => Promise<void>; reload: () => void; update: (item: T) => void;

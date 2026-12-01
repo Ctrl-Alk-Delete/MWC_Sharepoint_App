@@ -249,3 +249,19 @@ Delete empty-response fix: data/OperationsService.ts skips JSON for successful c
 
 Source paths above are under `mwc-operations/src/webparts/operations`; other app
 paths are under `mwc-operations`. User live recycling/restoration is pending.
+
+## 1.8.6 layout and editing policy separation
+
+- `data/device.ts` (new): shared phone/tablet/desktop recognition, editing eligibility and restriction explanations.
+- `data/rules.ts`, `components/common.tsx`: explicit narrow-layout helpers and device/configuration guard messaging.
+- `OperationsWebPart.ts`, `data/OperationsService.ts`: shared policy wired into all service write checks; callback renamed editingBlocked; PDF pilot keeps its independent width restriction.
+- `components/Operations.tsx`, `components/Home.tsx`: device-based custom editing, separate layout subscription, shared Status control in cards and rows, reason-specific notices.
+- `components/FileBrowser.tsx`, `components/FileCommands.tsx`, `components/JobHeader.tsx`: width helper naming and removal of instructions to widen the window for editing.
+- `data/pdfLaunch.ts`: reuses shared mobile-family detection without changing PDF action eligibility.
+- `components/Operations.module.scss`: bounded editor/dialog widths and wrapping success feedback for narrow desktops.
+- `tests/operations.test.cjs`, `tests/ui.test.cjs`: device matrix, all-write guard integration, read-only mobile/unknown devices, narrow desktop editing/draft/resizing coverage and unchanged PDF width regressions.
+- `package.json`, `package-lock.json`, `config/package-solution.json`: npm 1.8.6 / package 1.8.6.0, dependencies unchanged.
+- `docs/development.md`, `docs/implementation-files.md`: release behavior, validation evidence, test-site and recycling/restoration gates.
+
+Source paths above are under `mwc-operations/src/webparts/operations`; app tests
+and version files are under `mwc-operations`. Candidate is not deployed.

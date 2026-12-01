@@ -120,7 +120,7 @@ export default function FileCommands({ target, dismiss, job, service, readonly, 
           <p className="preserve">{operation.file.FileLeafRef}</p>
           {operation.kind === 'rename' ? <fieldset disabled={readonly || busy}><label>Filename<input ref={input} value={draft} maxLength={255} onChange={event => setDraft(event.target.value)} /></label><p>Extension: {splitFileName(operation.file.FileLeafRef).extension || 'None'} (kept unchanged)</p></fieldset> : <p>Move this file to the SharePoint recycle bin? It can be recovered there.</p>}
           <ErrorMessage error={error} />
-          {readonly && <p>Your draft is kept. Return to desktop width to continue.</p>}
+          {readonly && <p>Your draft is kept. Custom editing requires a supported desktop device and enabled desktop editing.</p>}
           <div className="actions">{!readonly && <button type="submit" className="primary" disabled={busy || (operation.kind === 'rename' && !dirty)}>{busy ? 'Saving…' : operation.kind === 'rename' ? 'Save filename' : 'Move to Recycle Bin'}</button>}<button type="button" disabled={busy} onClick={close}>Cancel</button></div>
         </>}
       </form>}

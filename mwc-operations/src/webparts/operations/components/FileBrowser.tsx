@@ -4,7 +4,7 @@ import FileCommands, { type FileMenuTarget } from './FileCommands';
 import * as React from 'react';
 import type { DocumentItem, FileActions, Job, Metadata, OperationsConfig, OperationsData } from '../data/models';
 import { can, documentUrl, safeUrl } from '../data/rules';
-import { dateLabel, ErrorMessage, message, PageFooter, usePage, useReadOnly } from './common';
+import { dateLabel, ErrorMessage, message, PageFooter, usePage, useNarrowLayout } from './common';
 import { SessionContext, useDraftProtection, WorkspaceSurface } from './WorkspaceSession';
 
 export function FileTypeIcon({ file }: { file: DocumentItem }): React.ReactElement {
@@ -18,7 +18,7 @@ export function FileTypeIcon({ file }: { file: DocumentItem }): React.ReactEleme
 }
 
 function FilePreview({ job, file, service }: { job: Job; file: DocumentItem; service: OperationsData }): React.ReactElement {
-  const narrow = useReadOnly();
+  const narrow = useNarrowLayout();
   const mobilePdf = /\.pdf$/i.test(file.FileLeafRef) && isMobilePdfPlatform(navigator);
   const pdfNarrow = /\.pdf$/i.test(file.FileLeafRef) && narrow;
   const pdfEligible = !narrow && /^Win/i.test(navigator.platform);
@@ -124,7 +124,7 @@ export default function FileBrowser({ job, config, service, readonly, metadata }
           {metadata?.documentType.choices.map(choice => <option key={choice} value={choice}>{choice}</option>)}
         </select>
         <div className="actions"><button type="button" disabled={readonly || saving || !dirty} onClick={() => save().catch(() => undefined)}>{saving ? 'Saving Document Type…' : 'Save'}</button><button type="button" disabled={saving} onClick={() => { returnFocus.current = editing.Id; setEditing(undefined); setSaveError(''); setPending(undefined); }}>Cancel</button></div>
-        {readonly && <p className="muted">Your draft is kept. Widen the window to save.</p>}<ErrorMessage error={saveError} />
+        {readonly && <p className="muted">Your draft is kept. Custom editing requires a supported desktop device and enabled desktop editing.</p>}<ErrorMessage error={saveError} />
       </div> : !readonly && metadata && !metadata.documentType.readOnly && can(file.EffectiveBasePermissions, 4) ? <button ref={element => { editButtons.current[file.Id] = element; }} className="textButton" type="button" disabled={saving} aria-label={`Edit Document Type for ${file.FileLeafRef}`} onClick={() => navigate(() => { setEditing(file); setDraft(file.Document_x0020_Type || ''); })}><ChoiceBadge kind="document" value={file.Document_x0020_Type} /></button> : <ChoiceBadge kind="document" value={file.Document_x0020_Type} />}</td>
       <td>{file.Modified ? dateLabel(file.Modified) : '—'}</td>
       <td>{file.FSObjType === 0 && <button ref={element => { actionsButtons.current[file.Id] = element; }} type="button" disabled={saving} aria-haspopup="menu" aria-expanded={menu?.file.Id === file.Id} aria-label={`File actions for ${file.FileLeafRef}`} onClick={event => openMenu(file, event.currentTarget)}>Actions</button>}</td>
