@@ -2,6 +2,8 @@ import type { DocumentItem, FileActions, Job, JobDraft, JobNote, Metadata, NoteD
 import { assertEditingAllowed, assertFolder, assertJob, can, documentUrl, etag, itemsResource, jobFilter, officeAppUrl, quote, safeUrl, renamedFileName } from './rules';
 import { pdfLaunchUrl, type PdfLaunchContext } from './pdfLaunch';
 import type { StatusField, ChoiceField, RecycleResult } from './models';
+import { JobCreationService } from './JobCreationService';
+import type { CreateJobDraft, CreationMetadata, CreationProgress, CreateJobResult, DocumentSetAdapter, Estimate } from './creationModels';
 
 const jobFields = 'Id,Job_x0020_Number,Job_x0020_Name,Status,Drafter,Install_x0020_Date,Note,FileRef,FileDirRef,FileLeafRef,ContentTypeId,EffectiveBasePermissions,FieldValuesAsText/Install_x0020_Date,Quartz,Tax,In_x002d_Wall,Street_x0020_Address,City,State,Zip';
 const noteFields = 'Id,JobNumber,Note,Resolution,Hide,EffectiveBasePermissions';
@@ -18,10 +20,19 @@ export class OperationsService implements OperationsData {
   private statusPromise: Promise<StatusField> | undefined;
   private drafterPromise: Promise<ChoiceField> | undefined;
   private readonly pdfLaunch?: PdfLaunchContext;
-  public constructor(config: OperationsConfig, transport: Transport, editingBlocked: () => boolean, pdfLaunch?: PdfLaunchContext) {
+  private readonly creation: JobCreationService;
+  public constructor(config: OperationsConfig, transport: Transport, editingBlocked: () => boolean, pdfLaunch?: PdfLaunchContext, adapter?: DocumentSetAdapter) {
     this.config = config; this.transport = transport; this.editingBlocked = editingBlocked;
     this.pdfLaunch = pdfLaunch;
+    this.creation = new JobCreationService(config, transport, editingBlocked, adapter);
   }
+  public creationMetadata(): Promise<CreationMetadata> { return this.creation.creationMetadata(); }
+  public estimates(suffix: string, next?: string): Promise<Page<Estimate>> { return this.creation.estimates(suffix, next); }
+  public estimate(id: number): Promise<Estimate> { return this.creation.estimate(id); }
+  public createJob(draft: CreateJobDraft, estimate?: Estimate): Promise<CreateJobResult> { return this.creation.createJob(draft, estimate); }
+  public confirmJobCreation(progress: CreationProgress): Promise<CreateJobResult> { return this.creation.confirmJobCreation(progress); }
+  public recoverJobCreation(progress: CreationProgress): Promise<CreateJobResult> { return this.creation.recoverJobCreation(progress); }
+  public estimateShortcutUrl(job: Job, fileId: number): Promise<string> { return this.creation.estimateShortcutUrl(job, fileId); }
   private list(id: string): string { return `${this.config.siteUrl}/_api/web/lists(guid'${id}')`; }
   private query(base: string, parameters: Record<string, string>): string {
     const url = new URL(base);

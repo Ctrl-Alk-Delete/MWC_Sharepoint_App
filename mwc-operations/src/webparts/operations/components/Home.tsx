@@ -7,6 +7,8 @@ import ChoiceBadge from './ChoiceBadge';
 import type { Job, ChoiceField } from '../data/models';
 import { canEditOnDevice, editingRestriction } from '../data/device';
 import { useWorkspaceGuard, type WorkspaceController, type DraftProtection } from './WorkspaceSession';
+import CreateJob, { CreateJobMenu, type CreationMethod } from './CreateJob';
+import type { CreationMetadata } from '../data/creationModels';
 
 const jobColumns = [
   ['Job Number', 'jobNumberColumn'], ['Job Name', 'jobNameColumn'], ['Status', 'jobStatusColumn'],
@@ -34,6 +36,16 @@ export default function Home({ config, service, editingEnabled, onOpenJob, resul
   const [saveError, setSaveError] = React.useState('');
   const [stale, setStale] = React.useState(false);
   const guard = useWorkspaceGuard();
+  const [creationMetadata, setCreationMetadata] = React.useState<CreationMetadata>();
+  const [creationError, setCreationError] = React.useState('');
+  const [creationMethod, setCreationMethod] = React.useState<CreationMethod>();
+  const reportCreation = React.useCallback((value?: DraftProtection): void => guard.report('creation', value), [guard.report]);
+  React.useEffect(() => {
+    if (readonly) return;
+    let active = true;
+    service.creationMetadata().then(value => { if (active) setCreationMetadata(value); }).catch(error => { if (active) setCreationError(message(error)); });
+    return () => { active = false; };
+  }, [service, readonly]);
   const select = React.useRef<HTMLSelectElement>(null);
   const confirm = React.useRef<HTMLHeadingElement>(null);
   const buttons = React.useRef<Record<string, HTMLButtonElement | null>>({});
@@ -53,16 +65,16 @@ export default function Home({ config, service, editingEnabled, onOpenJob, resul
   React.useLayoutEffect(() => {
     if (!workspaceOpen) {
       if (controllerRef) controllerRef.current = { leave: transition, escape: guard.keep };
-      onProtectionChange?.({ dirty, busy: saving });
+      onProtectionChange?.(guard.protection);
     }
   });
   React.useEffect(() => { if (editing) select.current?.focus(); }, [editing, editingField, narrow]);
   React.useLayoutEffect(() => {
     if (!editing && focusAfter.current !== undefined) { buttons.current[focusAfter.current]?.focus({ preventScroll: true }); focusAfter.current = undefined; }
   }, [editing]);
-  React.useEffect(() => { if (guard.pending) confirm.current?.focus(); }, [guard.pending]);
+  React.useEffect(() => { if (guard.pending && !creationMethod) confirm.current?.focus(); }, [guard.pending, creationMethod]);
   const loader = React.useCallback((next?: string) => service.jobs(search, completed, next), [service, search, completed]);
-  const page = usePage(loader, { limit: 100, paused: workspaceOpen || !!editing });
+  const page = usePage(loader, { limit: 100, paused: workspaceOpen || !!editing || !!creationMethod });
   const refresh = (): void => transition(() => { page.reload(); setStale(false); onResultsRefresh?.(); });
   const save = async (): Promise<void> => {
     if (!editing || readonly || saving) return;
@@ -91,12 +103,12 @@ export default function Home({ config, service, editingEnabled, onOpenJob, resul
     event.preventDefault(); transition(() => onOpenJob(id));
   };
   return <div onClickCapture={event => {
-    if ((!dirty && !saving) || event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    if ((!guard.protection.dirty && !guard.protection.busy) || event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
     const link = (event.target as Element).closest('a');
     if (!link || link.classList.contains('jobLink') || (link.target && link.target !== '_self') || !/^https?:/.test(link.href)) return;
     event.preventDefault(); event.stopPropagation(); transition(() => window.location.assign(link.href));
   }}>
-    {guard.pending && <section className="notice" role="group" aria-labelledby="statusDiscard"><h2 tabIndex={-1} ref={confirm} id="statusDiscard">Unsaved {editingField}</h2><p>Keep editing, or discard your {editingField} change and continue?</p><button onClick={() => { guard.keep(); select.current?.focus(); }}>Keep editing</button><button onClick={guard.discard}>Discard changes</button></section>}
+    {guard.pending && !creationMethod && <section className="notice" role="group" aria-labelledby="statusDiscard"><h2 tabIndex={-1} ref={confirm} id="statusDiscard">Unsaved {editingField}</h2><p>Keep editing, or discard your {editingField} change and continue?</p><button onClick={() => { guard.keep(); select.current?.focus(); }}>Keep editing</button><button onClick={guard.discard}>Discard changes</button></section>}
     {guard.busyNotice && saving && <p role="status">Saving {editingField}. Please wait before continuing.</p>}
     <header className="homeHeading"><div><span className="eyebrow">MIDWEST WOODCRAFTERS</span><h1>Operations Home</h1></div><p>Find a job or go straight to your workflow.</p></header>
     <div className="navigationStrip">
@@ -104,7 +116,8 @@ export default function Home({ config, service, editingEnabled, onOpenJob, resul
       <nav aria-label="Reference links"><strong>Reference</strong>{config.referenceLinks.map(link => <a key={link.key} href={safeUrl(link.url, config.siteUrl)}>{link.label} ↗</a>)}</nav>
     </div>
     <section className="panel" aria-labelledby="jobsHeading">
-      <div className="sectionHeading"><h2 id="jobsHeading">Find a Job</h2><label className="check"><input type="checkbox" checked={completed} disabled={saving} onChange={event => { const value = event.target.checked; transition(() => setCompleted(value)); }} /> Include completed jobs</label></div>
+      <div className="sectionHeading"><h2 id="jobsHeading">Find a Job</h2>{!readonly && creationMetadata && can(creationMetadata.permissions, 2) && can(creationMetadata.permissions, 4) && <CreateJobMenu metadata={creationMetadata} disabled={guard.protection.busy} request={transition} choose={setCreationMethod} />}<label className="check"><input type="checkbox" checked={completed} disabled={saving} onChange={event => { const value = event.target.checked; transition(() => setCompleted(value)); }} /> Include completed jobs</label></div>
+      {creationError && !readonly && <p className="muted">Job creation is unavailable: {creationError}</p>}
       {(resultsStale || stale) && <div className="notice" role="status">Results may have changed. Refresh to reapply filtering and sorting. <button type="button" disabled={saving} onClick={refresh}>Refresh jobs</button></div>}
       {fieldError && <p className="muted">Status editing is unavailable: {fieldError}</p>}
       {drafterError && <p className="muted">Drafter editing is unavailable: {drafterError}</p>}
@@ -130,5 +143,6 @@ export default function Home({ config, service, editingEnabled, onOpenJob, resul
       {!page.loading && !page.error && !page.items.length && <p className="empty">No matching jobs. Try a full Job Number or the beginning of a Job Name.</p>}
       <PageFooter {...page} reload={refresh} more={async () => { if (!saving && !editing) await page.more(); }} />
     </section>
+    {creationMethod && creationMetadata && <CreateJob method={creationMethod} metadata={creationMetadata} config={config} service={service} editingEnabled={editingEnabled} request={guard.leave} pending={!!guard.pending} keep={guard.keep} discard={guard.discard} busyNotice={guard.busyNotice} report={reportCreation} onClose={() => setCreationMethod(undefined)} onComplete={id => { guard.report('creation'); guard.keep(); setCreationMethod(undefined); setStale(true); if (onOpenJob) onOpenJob(id); else window.location.assign(workspaceUrl(config, id)); }} />}
   </div>;
 }

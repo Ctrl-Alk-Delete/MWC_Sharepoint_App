@@ -52,5 +52,8 @@
       "label": "Product Catalog",
       "url": "/sites/MWC-App-Test/Lists/Products/AllItems.aspx"
     }
-  ]
+  ],
+  "estimatesListId": "<test Estimates library GUID>",
+  "estimatesRoot": "/sites/MWC-App-Test/Estimates",
+  "estimateContentTypeId": "<test Estimate Folder content type ID>"
 }

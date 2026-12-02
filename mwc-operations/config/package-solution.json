@@ -3,7 +3,7 @@
   "solution": {
     "name": "mwc-operations-client-side-solution",
     "id": "d414a96d-3746-48eb-99a2-d56d1b59766a",
-    "version": "1.8.8.0",
+    "version": "1.9.2.0",
     "includeClientSideAssets": true,
     "developer": {
       "name": "",

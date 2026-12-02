@@ -1,6 +1,6 @@
 {
   "name": "mwc-operations",
-  "version": "1.8.8",
+  "version": "1.9.2",
   "private": true,
   "engines": {
     "node": "26.13.1"

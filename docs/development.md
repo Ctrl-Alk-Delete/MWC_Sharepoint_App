@@ -904,3 +904,176 @@ behavior are retained. No SharePoint data, schemas or permissions changed.
 Install the candidate on the SharePoint test page before production rollout;
 existing recycling/restoration acceptance still applies. No deployment, commit,
 push or merge was performed.
+
+## 1.9.0 / 1.9.0.0: Create Job test candidate
+
+The pending 1.8.8 fixes were committed as `0febeb1` on
+`codex/file-context-menu-sharing`. Work continues from that commit on
+`codex/create-job`. No push, merge, deployment or live SharePoint mutation was
+performed for this implementation.
+
+Find a Job has a Create Job menu for supported desktop devices with desktop
+editing enabled and Add/Edit permission in Active Projects. Width determines
+layout only. The two methods share a responsive form, live field constraints,
+explicit classifications, text Job Numbers, nonnegative Base Contract Amount,
+fixed `1 Drafting` Status, and a generated-folder preview. Unlisted fields use
+native defaults. Drafts are protected on method/estimate changes, closing,
+navigation and unload; submission blocks dismissal and duplicate requests.
+
+### Estimate configuration
+
+Add these optional properties to each page instance's existing Environment
+configuration JSON, using that environment's real identifiers:
+
+- `estimatesListId`: Estimates library GUID.
+- `estimatesRoot`: decoded server-relative library root.
+- `estimateContentTypeId`: library-specific Estimate Folder Document Set ID.
+
+The reviewed MWC values are in `mwc-operations/environments/mwc.json` and the
+default configuration. Use the placeholders in `environments/test.example.json`
+for the test site; replace them before using that JSON. Existing saved page JSON
+is not automatically merged with new defaults. Missing/invalid estimate
+configuration disables only the estimate method; manual creation stays available.
+No new toggle is introduced.
+
+Estimate suffix searches debounce for 300ms, use an adjacent fixed `EST-` prefix,
+preserve leading zeros, page 20 top-level Estimate Document Sets, exclude Awarded,
+and ignore stale responses. Address copying uses `Street`,
+`Suite_x0028_s_x0029_`, `City`, `State`, `ZipCode` to populate the corresponding
+job fields (`Street_x0020_Address`, suite, city, state, `Zip`); blanks stay blank.
+Job address corrections never update the estimate.
+
+### Creation and recovery
+
+`DocumentSetAdapter` lazy-loads the source web's SharePoint JSOM scripts, reads
+the configured library content type, and calls native DocumentSet.Create.
+It never creates a regular folder and changes its content type. The relevant
+Microsoft references are [DocumentSet.Create](https://learn.microsoft.com/en-us/dotnet/api/microsoft.sharepoint.client.documentset.documentset.create)
+and [SP.ContentTypeId](https://learn.microsoft.com/en-us/previous-versions/office/sharepoint-visio/jj245967(v=office.15)).
+Native JSOM availability, tenant policies and actual template behavior remain
+test-site checks, not claims established by the local mocks.
+
+The service verifies each stage in order: Document Set identity → job metadata →
+`Estimate.url` contents and target → estimate Status-only conditional Awarded
+update. Manual creation stops after metadata verification. It rechecks live
+constraints, desktop eligibility, permissions, duplicates, folder collisions and
+estimate identity/version before writing. Metadata and Awarded writes use ETags.
+Folders sanitize invalid characters but Job Name metadata is preserved; overlong
+paths are rejected, never truncated. The shortcut targets the Estimate Document
+Set, uses overwrite=false, and is read and validated before Awarded is written.
+Job Documents prepares a verified same-origin, in-library anchor for Estimate.url;
+it never opens that shortcut in ordinary file preview.
+
+Complete outcomes open the new workspace and mark retained finder results stale.
+Partial outcomes retain known IDs and verified steps with inspection links and
+an explicit Check and resume setup action. Recovery re-reads the known job and
+each relevant step; it does not recreate it or overwrite concurrent changes.
+Unknown creation outcomes offer inspection only, with no repeat creation action.
+No automatic retries, rollback, deletion, recycling, Graph calls, schema changes
+or dependencies are added. Recovery context exists in the mounted form only;
+discarding it or reloading does not undo or delete a partial job. Inspect such
+jobs in SharePoint rather than creating them again.
+
+Existing-schema checks do not provide atomic Job Number uniqueness or an atomic
+estimate reservation across libraries. Concurrent users can still race. Verify
+and reconcile any partial jobs before retrying or assigning another estimate.
+
+### Validation and rollout gate
+
+Local validation: 163 automated tests, TypeScript, lint and production packaging
+passed. Synthetic browser checks exercised manual creation with amount zero,
+leading-zero/suffixed numbers, folder sanitization, estimate normalization and
+address prefill, workspace opening, retained stale results, verified shortcut
+rendering, focus return, and 600px/400px desktop layouts. No browser console errors
+were reported. The first sandboxed test run hit the existing Webpack temporary
+path issue (`!` in its isolated TEMP path); rerunning with a workspace-local
+temporary directory passed. Local preview uses synthetic in-memory data only.
+
+Before production, install this package on the SharePoint test site only and:
+
+1. Configure both libraries and content types from that test site. Verify narrow
+   desktop editing, phones/tablets remaining read-only, and Add/Edit restrictions.
+2. Create disposable manual and estimate-based jobs. Inspect actual Document Set
+   content type, folder names, metadata, optional blanks, currency, text Job Number,
+   `1 Drafting` and native defaults (including Drafter).
+3. Follow Estimate.url to the correct Estimate Document Set. Verify its contents,
+   no overwritten shortcuts, editable copied address, and that only estimate Status
+   changes to Awarded after all preceding stages are verified.
+4. Verify paging, duplicate numbers, pre-existing folders, changed estimates,
+   restricted accounts, failed/interrupted steps and partial-job inspection.
+   Do not replay a creation whose outcome is unknown. Never clean up partial jobs
+   automatically.
+5. Confirm the existing file recycling AND restoration acceptance checks still
+   pass. Keep production unchanged until all acceptance checks pass, then deploy
+   the same tested package through the approved administrator route.
+
+Final candidate: `mwc-operations/sharepoint/solution/mwc-operations.sppkg`;
+its packaged AppManifest confirms version **1.9.0.0**. SHA-256:
+`8C33D60A83625994234E56B051687B8A34A6EC4D27C29A91509D8FA4E3030454`.
+Rebuilding changes the package checksum; retain the tested artifact for rollout.
+
+## 1.9.1 / 1.9.1.0: destination existence correction
+
+The original creation preflight requested the generated path's ListItemAllFields
+and treated every successful HTTP status as a collision, without inspecting the
+response. That does not establish that the requested folder actually exists.
+
+The corrected check reads the folder resource itself, selecting Exists and
+ServerRelativeUrl. An explicit boolean Exists=false or HTTP 404 allows creation;
+Exists=true is a collision only when the returned folder path matches the
+requested decoded path (case-insensitively). Permission failures, empty/malformed
+responses, absent/nonboolean Exists, missing identity on an existing folder, and
+mismatched paths stop creation with a verification error. No write is issued
+when the destination cannot be verified. The post-creation Document Set/metadata
+verification, duplicate Job Number check and partial recovery remain unchanged.
+
+Regression coverage includes 200/Exists=false, the verbose d envelope, 404,
+confirmed collisions, path mismatches, malformed/empty responses and 403/500.
+The actual failing tenant response was not captured; this correction addresses
+the verified code defect. Retry a disposable job on the SharePoint test site with
+the 1.9.1.0 candidate before rollout. No live creation was performed by the agent.
+Validation: all 166 automated tests, TypeScript, lint and production packaging
+passed. The correction changes the service, regression tests, version files and
+release documentation only; the creation form and existing recovery flow remain
+unchanged. Nothing was committed, pushed, merged or deployed for this correction.
+
+## 1.9.2 / 1.9.2.0: verify created Document Sets independently of receipt strings
+
+The reported unexpected-location error occurred after the native create call
+resolved and before metadata was written. The service compared its return URL
+against three literal representations and stopped without reading the folder.
+The exact tenant return string was not captured; no particular URL variant is
+claimed as the tenant cause.
+
+Creation now records native acknowledgement, then reads the requested folder's
+list item and verifies its ID, exact path, top-level location, Document Set
+content type and ETag. The native return string is not used as a navigation or
+data-service URL. Metadata completion follows verified identity, regardless of
+return-string formatting. An unrelated resource or ordinary folder still fails
+verification.
+
+Unknown outcomes expose Check created job, a read-only action available even
+on read-only devices. It reads and verifies the requested Document Set and shows
+its item ID. It never submits creation or metadata writes. A separate Check and
+resume setup action becomes available only when continuation can be established
+safely. If the first read was interrupted after native acknowledgement, current
+creation fields must still match the captured native defaults (or all submitted
+values) before acquiring the recovery ETag. Otherwise manual review is required.
+Existing recovery ETags are never replaced by a newer version during confirmation.
+Unacknowledged native requests are never automatically adopted for writing, even
+if a Document Set is found at the target. Recovery cannot recreate a Document Set.
+
+For an existing job created by 1.9.1 or earlier, use Inspect job location and native
+SharePoint Details/Edit properties to verify its Job Folder content type and
+complete Job Number, Job Name, Status, classifications, amount and address.
+Do not run Create Job again. The old form's unsaved values were held in memory
+only; a reload/package update cannot recover them from SharePoint. The new
+confirmation/recovery controls apply to attempts retained in the updated form.
+
+Validation: all 172 automated tests, TypeScript, lint and production packaging
+passed. Tests include receipt representations, independent identity checks,
+read-only confirmation, changed defaults, unacknowledged requests, original ETag
+preservation, explicit metadata recovery, tablet confirmation and UI save guards.
+No live SharePoint writes, deployment, commit, push or merge were performed.
+Verify the 1.9.2.0 candidate on the test site before production rollout; existing
+recycling/restoration acceptance requirements still apply.

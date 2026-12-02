@@ -31,6 +31,13 @@ const permissions = { High: '0', Low: '7' };
 const job = { Id: 7, Job_x0020_Number: '00127', Job_x0020_Name: 'Test Library', Status: '1 Drafting', FileRef: config.jobsRoot + '/Test Library', FileDirRef: config.jobsRoot, ContentTypeId: config.jobContentTypeId, EffectiveBasePermissions: permissions, 'odata.etag': '"3"' };
 const calls = [];
 const service = {
+  creationMetadata: async () => require('../preview/creationFixtures.ts').creationMetadata,
+  estimates: async () => ({ items: require('../preview/creationFixtures.ts').estimates }),
+  estimate: async id => require('../preview/creationFixtures.ts').estimates.find(item => item.Id === id),
+  createJob: async () => { throw new Error('Creation fixture not configured.'); },
+  recoverJobCreation: async () => { throw new Error('Recovery fixture not configured.'); },
+  confirmJobCreation: async progress => ({ state: 'unknown', progress, message: 'No verified creation fixture.' }),
+  estimateShortcutUrl: async () => config.siteUrl + '/Estimates/EST-001%20Sample',
   drafterMetadata: async () => ({ choices: ['Ryan M', 'Anthony D', 'Not Assigned'], required: false, readOnly: false }),
   saveJobDrafter: async (job, drafter) => ({ ...job, Drafter: drafter, 'odata.etag': '"4"' }),
   sharingDialogUrl: async (_job, file) => config.siteUrl + '/_layouts/15/sharedialog.aspx?listItemId=' + file.Id,
@@ -58,6 +65,11 @@ async function mount(props = {}) {
   await flush();
 }
 const button = text => [...container.querySelectorAll('button')].find(node => node.textContent === text && !node.closest('[hidden], dialog:not([open])'));
+async function openCreation(method = 'Enter all details manually') { await click(button('Create Job')); await click(button(method)); }
+async function fillCreation() {
+  for (const [name, value] of Object.entries({ Job_x0020_Number: '00127N', Job_x0020_Name: 'New/A Job', BaseContractAmount: '0' })) await input(container.querySelector('#create-' + name), value);
+  for (const [name, value] of Object.entries({ Quartz: 'Quartz', Tax: 'No Tax', In_x002d_Wall: 'No' })) await React.act(async () => { const select = container.querySelector('#create-' + name); select.value = value; select.dispatchEvent(new window.Event('change', { bubbles: true })); });
+}
 async function click(node) { assert.ok(node, 'Expected control missing'); await React.act(async () => node.click()); await flush(); }
 async function input(node, value) {
   await React.act(async () => {
@@ -963,4 +975,102 @@ test('narrow desktop cards can start Drafter editing and retain the Status icon'
   media.matches = true; await mount({ mode: 'home' });
   assert.ok(container.querySelector('.jobCard')); assert.ok(statusButton().querySelector('svg')); assert.equal(drafterButton().querySelector('svg'), null);
   await click(drafterButton()); await statusValue('Anthony D'); await click(button('Save')); assert.match(drafterButton().textContent, /Anthony D/);
+});
+
+test('Create Job menu supports keyboard navigation and disables only the unconfigured estimate path', async () => {
+ const metadata = structuredClone(require('../preview/creationFixtures.ts').creationMetadata); metadata.estimateAvailable=false; metadata.estimateExplanation='Estimate source missing';
+ await mount({ mode:'home', service: { ...service, creationMetadata: async()=>metadata } });
+ await click(button('Create Job')); const menu=container.querySelector('[role=menu]'); assert.ok(menu);
+ assert.equal(document.activeElement.textContent,'Enter all details manually'); assert.equal([...menu.querySelectorAll('button')][1].disabled,true);
+ assert.match(menu.textContent,/Estimate source missing/);
+ await React.act(async()=>menu.dispatchEvent(new window.KeyboardEvent('keydown',{key:'Escape',bubbles:true})));
+ assert.equal(container.querySelector('[role=menu]'),null); assert.equal(document.activeElement.textContent,'Create Job');
+ await openCreation(); assert.ok(container.querySelector('.createJobDialog[open]')); assert.equal(container.querySelector('#create-Job_x0020_Number').maxLength,7);
+ assert.equal(container.querySelector('#create-Quartz').value,''); assert.equal(container.querySelector('#create-State').value,'IL');
+});
+test('Create Job uses the desktop policy and add permissions rather than layout width', async () => {
+ device(true); await mount({mode:'home'}); assert.equal(button('Create Job'),undefined);
+ await React.act(async()=>root.unmount()); root=undefined; device(false); await resize(true);
+ await mount({mode:'home'}); await openCreation(); assert.ok(container.querySelector('.createJobDialog[open]'));
+ await React.act(async()=>root.unmount()); root=undefined;
+ const metadata=structuredClone(require('../preview/creationFixtures.ts').creationMetadata); metadata.permissions={High:'0',Low:'5'};
+ await mount({mode:'home',service:{...service,creationMetadata:async()=>metadata}}); assert.equal(button('Create Job'),undefined);
+});
+test('creation draft survives resize, guards closing/method changes, and never writes during cancellation', async () => {
+ await mount({mode:'home'}); await openCreation(); await input(container.querySelector('#create-Job_x0020_Name'),'My Draft');
+ await resize(true); assert.equal(container.querySelector('#create-Job_x0020_Name').value,'My Draft'); assert.equal(container.querySelector('#create-Job_x0020_Name').disabled,false);
+ await click(button('Use an existing estimate')); assert.match(container.querySelector('.createJobDialog').textContent,/Unsaved job creation/);
+ await click(button('Keep editing')); assert.equal(container.querySelector('#estimateSuffix'),null);
+ await click(button('Cancel')); assert.ok(container.querySelector('#creationDiscard')); await click(button('Keep editing'));
+ await click(button('Use an existing estimate')); await click(button('Discard changes')); assert.ok(container.querySelector('#estimateSuffix')); assert.equal(container.querySelector('#create-Job_x0020_Name').value,'');
+ await click(button('Cancel')); assert.equal(container.querySelector('.createJobDialog[open]'),null);
+});
+test('manual creation previews sanitized folder name, blocks repeat submission and dismissal, then opens retained workspace', async () => {
+ let resolve, writes=0, submitted;
+ const local={...service,createJob:async draft=>{writes++;submitted=draft;return new Promise(done=>resolve=done);}};
+ await mount({mode:'home',service:local}); await openCreation(); await fillCreation(); assert.match(container.querySelector('.folderPreview').textContent,/00127N - New-A Job/);
+ const form=container.querySelector('.createJobForm');
+ await React.act(async()=>{form.dispatchEvent(new window.Event('submit',{bubbles:true,cancelable:true}));form.dispatchEvent(new window.Event('submit',{bubbles:true,cancelable:true}));});
+ assert.equal(writes,1); assert.equal(container.querySelector('.createJobDialog .modalHeading button').disabled,true);
+ assert.equal(submitted.Job_x0020_Name,'New/A Job'); assert.equal(submitted.BaseContractAmount,'0');
+ const count=calls.filter(call=>call[0]==='jobs').length;
+ await React.act(async()=>resolve({state:'complete',progress:{draft:submitted,folder:job.FileRef,job,completed:['documentSet','metadata']},message:'Done'})); await flush();
+ assert.equal(container.querySelector('.createJobDialog[open]'),null); assert.ok(container.querySelector('.workspaceOverlay[open]')); assert.equal(new URL(window.location.href).searchParams.get('jobId'),'7');
+ assert.equal(calls.filter(call=>call[0]==='jobs').length,count); assert.match(container.textContent,/Results may have changed/);
+});
+test('estimate selection debounces normalized prefixes and copies editable addresses without modifying estimate', async () => {
+ const estimates=require('../preview/creationFixtures.ts').estimates; const searches=[];
+ await mount({mode:'home',service:{...service,estimates:async(suffix)=>{searches.push(suffix);return {items:estimates};}}});
+ await openCreation('Use an existing estimate'); const suffix=container.querySelector('#estimateSuffix'); await input(suffix,'EST-001');
+ await React.act(async()=>{await new Promise(done=>setTimeout(done,330));}); await flush(); assert.deepEqual(searches,['001']); assert.equal(suffix.value,'001');
+ await click(container.querySelector('.estimateResults button')); assert.equal(container.querySelector('#create-Street_x0020_Address').value,'100 Main Street');
+ await input(container.querySelector('#create-Street_x0020_Address'),'Corrected Street'); assert.equal(estimates[0].Street,'100 Main Street');
+ await click(container.querySelectorAll('.estimateResults button')[1]); assert.ok(container.querySelector('#creationDiscard')); await click(button('Keep editing')); assert.equal(container.querySelector('#create-Street_x0020_Address').value,'Corrected Street');
+});
+test('partial creation offers recovery with original progress; unknown outcome has no repeat-write action', async () => {
+ let creates=0, recoveries=0, state='partial'; const progress={job,folder:job.FileRef,completed:['documentSet']};
+ const local={...service,createJob:async draft=>{creates++;progress.draft=draft;return {state,progress,message:'Inspect this job'};},recoverJobCreation:async value=>{recoveries++;assert.equal(value,progress);return {state:'partial',progress,message:'Still incomplete'};}};
+ await mount({mode:'home',service:local}); await openCreation(); await fillCreation(); await click(container.querySelector('.createJobForm [type=submit]'));
+ assert.match(container.querySelector('.creationOutcome').textContent,/Job setup unfinished/); await click(button('Check and resume setup')); assert.equal(creates,1);assert.equal(recoveries,1);
+ await click(button('Back to Operations Home')); await click(button('Discard changes')); state='unknown'; await openCreation(); await fillCreation(); await click(container.querySelector('.createJobForm [type=submit]'));
+ assert.match(container.querySelector('.creationOutcome').textContent,/Creation outcome unknown/); assert.equal(button('Check and resume setup'),undefined); assert.equal(container.querySelector('.createJobForm'),null);
+});
+test('Estimate.url becomes a verified new-tab link instead of an ordinary file preview', async () => {
+ let previews=0;
+ await mount({service:{...service,documents:async()=>({items:[{Id:81,FSObjType:0,FileRef:job.FileRef+'/Estimate.url',FileLeafRef:'Estimate.url'}]}),estimateShortcutUrl:async()=>config.siteUrl+'/Estimates/EST-001',fileActions:async()=>{previews++;return {};}}});
+ const link=[...container.querySelectorAll('a')].find(node=>node.textContent==='Estimate.url ↗');assert.ok(link);assert.equal(link.target,'_blank');assert.equal(link.dataset.interception,'off');assert.equal(previews,0);
+});
+
+test('estimate search ignores stale responses and retains paged results on retry', async () => {
+ const examples=require('../preview/creationFixtures.ts').estimates; let stale, pageCalls=0;
+ const local={...service,estimates:async(suffix,next)=>{if(suffix==='0')return new Promise(done=>stale=done); if(next){pageCalls++;if(pageCalls===1)throw new Error('Paging failed');return {items:[examples[1]]};}return {items:[examples[0]],next:'next20'};}};
+ await mount({mode:'home',service:local});await openCreation('Use an existing estimate');
+ await input(container.querySelector('#estimateSuffix'),'0');await React.act(async()=>{await new Promise(done=>setTimeout(done,320));});
+ await input(container.querySelector('#estimateSuffix'),'00');await React.act(async()=>{await new Promise(done=>setTimeout(done,320));});await flush();
+ await React.act(async()=>stale({items:[{...examples[1],ProjectNumber:'STALE'}]}));await flush();assert.doesNotMatch(container.querySelector('.estimateResults').textContent,/STALE/);
+ await click(button('More estimates'));assert.match(container.querySelector('.estimateResults').textContent,/EST-001/);assert.match(container.textContent,/Paging failed/);
+ await click(button('Retry estimates'));assert.equal(container.querySelectorAll('.estimateResults li').length,2);
+});
+test('creation failure keeps entered values and draft protection on navigation and unload', async () => {
+ await mount({mode:'home',service:{...service,createJob:async()=>{throw new Error('Permission changed');}}});await openCreation();await fillCreation();
+ await click(container.querySelector('.createJobForm [type=submit]'));assert.match(container.querySelector('.createJobDialog').textContent,/Permission changed/);assert.equal(container.querySelector('#create-Job_x0020_Number').value,'00127N');
+ const event=new window.Event('beforeunload',{cancelable:true});window.dispatchEvent(event);assert.equal(event.defaultPrevented,true);
+ await React.act(async()=>container.querySelector('.jobLink').dispatchEvent(new window.MouseEvent('click',{bubbles:true,cancelable:true,button:0})));await flush();
+ assert.ok(container.querySelector('#creationDiscard'));assert.equal(container.querySelector('.workspaceOverlay[open]'),null);await click(button('Keep editing'));assert.equal(container.querySelector('#create-Job_x0020_Number').value,'00127N');
+});
+
+test('unknown creation can be confirmed read-only before a separate setup recovery', async () => {
+ let creates=0, checks=0, resumes=0; let original;
+ const local={...service,createJob:async draft=>{creates++;original={draft,folder:job.FileRef,completed:[],creationAcknowledged:true};return {state:'unknown',progress:original,message:'Verification interrupted'};},confirmJobCreation:async progress=>{checks++;assert.equal(progress,original);return {state:'partial',progress:{...progress,job,baselineEtag:'"3"',completed:['documentSet']},message:'Document Set item 7 confirmed. No changes made.'};},recoverJobCreation:async progress=>{resumes++;return {state:'complete',progress:{...progress,completed:['documentSet','metadata']},message:'Done'};}};
+ await mount({mode:'home',service:local});await openCreation();await fillCreation();await click(container.querySelector('.createJobForm [type=submit]'));
+ assert.ok(button('Check created job'));assert.equal(button('Check and resume setup'),undefined);
+ await click(button('Check created job'));assert.equal(checks,1);assert.equal(creates,1);assert.equal(resumes,0);assert.match(container.querySelector('.creationOutcome').textContent,/Confirmed Document Set item ID: 7/);
+ await click(button('Check and resume setup'));assert.equal(resumes,1);assert.equal(creates,1);assert.ok(container.querySelector('.workspaceOverlay[open]'));
+});
+test('confirmation stays read-only on tablets and blocks duplicate checks and dismissal while pending', async () => {
+ let checks=0, done;const progress={folder:job.FileRef,completed:[]};
+ const local={...service,createJob:async draft=>({state:'unknown',progress:{...progress,draft},message:'Interrupted'}),confirmJobCreation:async value=>{checks++;return new Promise(resolve=>done=()=>resolve({state:'unknown',progress:{...value,job},message:'Found; inspect existing metadata. No changes made.'}));}};
+ await mount({mode:'home',service:local});await openCreation();await fillCreation();await click(container.querySelector('.createJobForm [type=submit]'));device(true);await resize(true);
+ assert.equal(button('Check created job').disabled,false);await click(button('Check created job'));assert.equal(container.querySelector('.createJobDialog .modalHeading button').disabled,true);assert.equal(checks,1);
+ await React.act(async()=>done());await flush();assert.ok(button('Check created job'));assert.equal(button('Check and resume setup'),undefined);assert.match(container.querySelector('.creationOutcome').textContent,/Found; inspect/);
 });

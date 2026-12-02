@@ -7,6 +7,18 @@ import { can, documentUrl, safeUrl } from '../data/rules';
 import { dateLabel, ErrorMessage, message, PageFooter, usePage, useNarrowLayout } from './common';
 import { SessionContext, useDraftProtection, WorkspaceSurface } from './WorkspaceSession';
 
+function EstimateShortcut({ job, file, service }: { job: Job; file: DocumentItem; service: OperationsData }): React.ReactElement {
+  const [url, setUrl] = React.useState('');
+  const [error, setError] = React.useState('');
+  const [retry, setRetry] = React.useState(0);
+  React.useEffect(() => {
+    let active = true; setUrl(''); setError('');
+    service.estimateShortcutUrl(job, file.Id).then(value => { if (active) setUrl(value); }).catch(error => { if (active) setError(message(error)); });
+    return () => { active = false; };
+  }, [service, job, file.Id, file.Modified, retry]);
+  return url ? <a href={url} target="_blank" rel="noreferrer" data-interception="off">{file.FileLeafRef} ↗</a> : <><span>{file.FileLeafRef}</span>{error ? <><ErrorMessage error={error} /><button type="button" onClick={() => setRetry(value => value + 1)}>Retry estimate link</button></> : <span className="subtle" role="status">Verifying estimate link…</span>}</>;
+}
+
 export function FileTypeIcon({ file }: { file: DocumentItem }): React.ReactElement {
   const extension = file.FileLeafRef.split('.').pop()?.toLowerCase() || '';
   const type = file.FSObjType === 1 ? 'Folder' : extension === 'pdf' ? 'PDF' : /^(doc|docx|docm|dotx|rtf)$/.test(extension) ? 'Word'
@@ -115,7 +127,7 @@ export default function FileBrowser({ job, config, service, readonly, metadata }
       }
     }}>
       <td><FileTypeIcon file={file} /></td>
-      <td>{file.FSObjType === 1 ? <button type="button" className="textButton" disabled={saving} onClick={() => navigate(() => { if (file.FileRef.startsWith(`${job.FileRef}/`)) setFolder(file.FileRef); })}>{file.FileLeafRef} →</button> : <button type="button" className="textButton" disabled={saving} onClick={() => navigate(() => setSelected(file))}>{file.FileLeafRef}</button>}</td>
+      <td>{file.FSObjType === 1 ? <button type="button" className="textButton" disabled={saving} onClick={() => navigate(() => { if (file.FileRef.startsWith(`${job.FileRef}/`)) setFolder(file.FileRef); })}>{file.FileLeafRef} →</button> : file.FileLeafRef === 'Estimate.url' ? <EstimateShortcut job={job} file={file} service={service} /> : <button type="button" className="textButton" disabled={saving} onClick={() => navigate(() => setSelected(file))}>{file.FileLeafRef}</button>}</td>
       <td>{file.FSObjType !== 0 ? '—' : editing?.Id === file.Id ? <div className="classificationEditor">
         <label className="srOnly" htmlFor={`documentType-${file.Id}`}>Document Type for {file.FileLeafRef}</label>
         <select ref={editor} id={`documentType-${file.Id}`} value={draft} disabled={readonly || saving} onChange={event => setDraft(event.target.value)}>

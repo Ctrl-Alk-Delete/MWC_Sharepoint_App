@@ -1,5 +1,63 @@
 # Implementation file inventory
 
+## Created Document Set confirmation correction 1.9.2
+
+- `mwc-operations/src/webparts/operations/data/JobCreationService.ts`: verify
+  actual folder identity after native acknowledgement, independent of URL string
+  formatting; add read-only confirmation and guarded recovery eligibility.
+- `data/creationModels.ts`, `data/OperationsService.ts`: expose confirmation,
+  native acknowledgement and captured default values through existing interfaces.
+- `components/CreateJob.tsx`: Check created job, confirmed item ID and separate
+  recovery action. The abbreviated paths use `src/webparts/operations/`.
+- `preview/entry.tsx`, `tests/creation.test.cjs`, `tests/ui.test.cjs`: interface
+  fixture updates, receipt/confirmation/recovery and read-only UI tests.
+- `package.json`, `package-lock.json`, `config/package-solution.json`: candidate
+  1.9.2 / 1.9.2.0; no dependency changes.
+- `docs/development.md` and this inventory: explanation, existing-job manual
+  recovery limitations, validation and rollout gate.
+
+## Destination check correction 1.9.1
+
+- `mwc-operations/src/webparts/operations/data/JobCreationService.ts`: read explicit
+  folder existence and matching path instead of interpreting HTTP success as a collision.
+- `mwc-operations/tests/creation.test.cjs`: realistic absent-folder responses and
+  fail-closed regression coverage.
+- `mwc-operations/package.json`, `package-lock.json`, `config/package-solution.json`:
+  test candidate versions 1.9.1 / 1.9.1.0; dependencies unchanged.
+- `docs/development.md` and this file: correction and test-site verification notes.
+
+## Create Job candidate 1.9.0
+
+Modified/added files for this feature (all under `mwc-operations/` unless noted):
+
+- `src/webparts/operations/components/CreateJob.tsx` (new): creation menu, shared
+  form, estimate picker, guarded drafts and recovery presentation.
+- `components/Home.tsx`: entry point, creation metadata/permission checks,
+  shared navigation protection, continuation pause and new-workspace opening.
+- `components/FileBrowser.tsx`: verified direct Estimate.url links.
+- `components/Operations.module.scss`: menu and responsive creation form styling.
+- `data/creationModels.ts` (new): typed constraints, estimates, outcomes/recovery
+  and native creation adapter interfaces.
+- `data/creationRules.ts` (new): text/choice/currency/path validation, folder names
+  and estimate address mapping.
+- `data/DocumentSetAdapter.ts` (new): lazy cached native SharePoint JSOM loading
+  and DocumentSet.Create, with no generic-folder fallback.
+- `data/JobCreationService.ts` (new): metadata, paged estimate search, staged
+  verified creation, conditional writes and safe recovery/shortcut validation.
+- `data/OperationsService.ts`, `data/models.ts`, `data/defaultConfig.ts`:
+  service integration, creation types and optional environment identifiers.
+- `environments/mwc.json`, `environments/test.example.json`: estimate sources.
+- `preview/entry.tsx`, `preview/creationFixtures.ts` (new): synthetic creation flow.
+- `tests/creation.test.cjs` (new), `tests/ui.test.cjs`: service/recovery/native adapter
+  tests and creation, search, permission, draft, resizing and shortcut UI tests.
+- `package.json`, `package-lock.json`, `config/package-solution.json`: versions
+  1.9.0 and 1.9.0.0 only; no dependency changes.
+- `docs/development.md` and this inventory: configuration and test-site rollout gate.
+
+The `components/` and `data/` paths above abbreviate
+`src/webparts/operations/components/` and `src/webparts/operations/data/`.
+The generated package is ignored by Git. Feature changes are not pushed or merged.
+
 This release adds the SPFx application, environment examples, tests, local preview,
 CI validation, and deployment guidance. Existing SharePoint schemas and exporters
 are unchanged. No live SharePoint site was modified.

@@ -3,8 +3,10 @@ import * as React from 'react';
 import { createRoot } from 'react-dom/client';
 import Operations from '../src/webparts/operations/components/Operations';
 import { defaultConfig } from '../src/webparts/operations/data/defaultConfig';
-import { renamedFileName } from '../src/webparts/operations/data/rules';
+import { documentUrl, renamedFileName } from '../src/webparts/operations/data/rules';
 import type { DocumentItem, Job, JobNote, OperationsData } from '../src/webparts/operations/data/models';
+import { creationMetadata, estimates } from './creationFixtures';
+import { creationValues, folderName } from '../src/webparts/operations/data/creationRules';
 
 const permissions = { High: '0', Low: '15' };
 const names = ['Northside Library — Reception & Casework', 'Oak Park Medical Center', 'West Loop Office Renovation', 'Cedar Grove Community Center'];
@@ -20,7 +22,20 @@ const jobs: Job[] = names.map((name, index) => ({
 }));
 const notes: JobNote[] = [{ Id: 1, JobNumber: '00127', Note: 'Confirm access with the superintendent before the site visit.', Resolution: '', Hide: false, EffectiveBasePermissions: permissions }];
 const folders = new Map<string, DocumentItem[]>();
+const shortcutTargets = new Map<number, string>();
 const service: OperationsData = {
+  creationMetadata: async () => creationMetadata,
+  estimates: async suffix => ({ items: estimates.filter(item => item.Status !== 'Awarded' && item.ProjectNumber.startsWith(`EST-${suffix}`)) }),
+  estimate: async id => ({ ...estimates.find(item => item.Id === id)! }),
+  createJob: async (draft, estimate) => {
+    const job: Job = { Id: 100 + jobs.length, ...creationValues(draft), FileRef: `${defaultConfig.jobsRoot}/${folderName(draft)}`, FileDirRef: defaultConfig.jobsRoot, FileLeafRef: folderName(draft), ContentTypeId: defaultConfig.jobContentTypeId, FSObjType: 1, EffectiveBasePermissions: permissions, 'odata.etag': '"1"' } as Job;
+    jobs.push(job); folders.set(job.FileRef, estimate ? [{ Id: 1000 + job.Id, FileLeafRef: 'Estimate.url', FileRef: `${job.FileRef}/Estimate.url`, FSObjType: 0, EffectiveBasePermissions: permissions }] : []);
+    if (estimate) { estimates.find(item => item.Id === estimate.Id)!.Status = 'Awarded'; shortcutTargets.set(1000 + job.Id, documentUrl(estimate.FileRef, defaultConfig.siteUrl)); }
+    return { state: 'complete', progress: { draft, folder: job.FileRef, job, estimate, completed: estimate ? ['documentSet', 'metadata', 'shortcut', 'awarded'] : ['documentSet', 'metadata'] }, message: 'Synthetic job created.' };
+  },
+  recoverJobCreation: async () => { throw new Error('No partial job in this preview.'); },
+  confirmJobCreation: async progress => ({ state: 'unknown', progress, message: 'No interrupted creation in this synthetic preview.' }),
+  estimateShortcutUrl: async (_job, id) => { const target = shortcutTargets.get(id); if (!target) throw new Error('Preview shortcut target is unavailable.'); return target; },
   drafterMetadata: async () => ({ choices: ['Ryan M', 'Anthony D', 'Nick K', 'Not Assigned', 'Ryan W'], required: false, readOnly: false }),
   saveJobDrafter: async (job, drafter) => { const current = jobs.find(item => item.Id === job.Id)!; current.Drafter = drafter; return { ...current }; },
   sharingDialogUrl: async () => { throw new Error('Native SharePoint sharing cannot be verified in this local preview. Install the candidate on the SharePoint test site.'); },
