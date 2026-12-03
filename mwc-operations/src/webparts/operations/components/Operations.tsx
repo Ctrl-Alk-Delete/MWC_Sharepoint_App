@@ -4,13 +4,13 @@ import type { IOperationsProps } from './IOperationsProps';
 import Home from './Home';
 import Workspace from './Workspace';
 import Modal from './Modal';
-import { useReadOnly } from './common';
+import { canEditOnDevice, editingRestriction } from '../data/device';
 import { useJobNavigation } from './useJobNavigation';
 import type { DraftProtection, WorkspaceController } from './WorkspaceSession';
 
 export default function Operations(props: IOperationsProps): React.ReactElement {
-  const mobile = useReadOnly();
-  const readonly = mobile || !props.editingEnabled;
+  const readonly = !canEditOnDevice(props.editingEnabled);
+  const restriction = editingRestriction(props.editingEnabled);
   const controller = React.useRef<WorkspaceController>();
   const protection = React.useRef<DraftProtection>({ dirty: false, busy: false });
   const [busy, setBusy] = React.useState(false);
@@ -23,7 +23,7 @@ export default function Operations(props: IOperationsProps): React.ReactElement 
   };
   return <main className={styles.operations}>
     <div className="topline"><strong>MWC / Operations</strong><span>{props.userDisplayName}</span></div>
-    {readonly && !mobile && <aside className="notice" role="status">Desktop editing is disabled for this web part. Existing SharePoint links retain their own editing behavior.</aside>}
+    {restriction && <aside className="notice" role="status">{restriction} Existing SharePoint links retain their own editing behavior.</aside>}
     {props.mode === 'workspace' ? <Workspace {...props} jobId={Number(navigation.selected)} readonly={readonly} /> : <>
       <Home {...props} controllerRef={controller} onProtectionChange={changed} workspaceOpen={navigation.selected !== undefined} onOpenJob={navigation.open} resultsStale={stale} onResultsRefresh={() => setStale(false)} />
       <Modal title="Job Workspace" open={navigation.selected !== undefined} className="workspaceOverlay" closeLabel="Close workspace" lockPage closeDisabled={busy} onClose={close} onEscape={() => controller.current?.escape()}>

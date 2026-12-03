@@ -27,7 +27,7 @@ function fixture(options = {}) {
     if (parsed.pathname.includes('UTCToLocalTime')) return reply({ value: '2026-11-17T00:00:00' });
     if (parsed.pathname.includes('LocalTimeToUTC')) return reply({ value: '2026-11-18T06:00:00Z' });
     if (parsed.pathname.includes("getbyinternalnameortitle('Status')")) return reply({ Choices: ['1 Drafting', '5 Complete'], ...options.statusField });
-    if (parsed.pathname.includes("getbyinternalnameortitle('Drafter')")) return reply({ Choices: ['Ryan M'] });
+    if (parsed.pathname.includes("getbyinternalnameortitle('Drafter')")) return reply({ Choices: ['Ryan M', 'Not Assigned'], ...options.drafterField });
     if (parsed.pathname.includes("getbyinternalnameortitle('Document_x0020_Type')")) return reply({ Choices: ['Architectural Drawings', 'Photos'], Required: false, ReadOnlyField: false, FillInChoice: false, ...options.documentField });
     if (parsed.pathname.includes(`guid'${config.notesListId}'`)) {
       if (parsed.pathname.endsWith('/items(19)')) return reply({ ...note, ...options.note });
@@ -39,7 +39,7 @@ function fixture(options = {}) {
     if (parsed.searchParams.get('$select') === 'Id') return reply({ value: options.duplicates ? [{ Id: 7 }, { Id: 8 }] : [{ Id: 7 }] });
     return reply({ value: options.items || [job], 'odata.nextLink': options.next });
   } };
-  return { service: new OperationsService(options.config || config, transport, options.mobile || (() => false), options.pdfLaunch), calls };
+  return { service: new OperationsService(options.config || config, transport, options.editingBlocked || (() => false), options.pdfLaunch), calls };
 }
 
 test('job query selects top-level document sets and preserves exact numbers and escaped prefixes', async () => {
@@ -101,13 +101,13 @@ test('412 conflicts and 403 writes surface actionable errors without retrying', 
     assert.equal(calls.filter(c => c.method === 'POST').length, 1);
   }
 });
-test('mobile guard blocks all writes and rechecks after async validation', async () => {
-  const blocked = fixture({ mobile: () => true });
-  await assert.rejects(blocked.service.saveJob(job, draft), /Editing/);
-  await assert.rejects(blocked.service.saveNote(job, { Note: 'new', Resolution: '', Hide: false }), /Editing/);
+test('editing policy blocks all writes and rechecks after async validation', async () => {
+  const blocked = fixture({ editingBlocked: () => true });
+  await assert.rejects(blocked.service.saveJob(job, draft), /Custom editing/);
+  await assert.rejects(blocked.service.saveNote(job, { Note: 'new', Resolution: '', Hide: false }), /Custom editing/);
   assert.equal(blocked.calls.length, 0);
-  let checks = 0; const resized = fixture({ mobile: () => ++checks > 1 });
-  await assert.rejects(resized.service.saveJob(job, draft), /Editing/);
+  let checks = 0; const resized = fixture({ editingBlocked: () => ++checks > 1 });
+  await assert.rejects(resized.service.saveJob(job, draft), /Custom editing/);
   assert.ok(resized.calls.every(c => c.method === 'GET'));
 });
 test('installation date conversion uses site timezone and preserves untouched timestamps', async () => {
@@ -241,9 +241,9 @@ test('classification respects required/read-only choices, legacy values, mobile 
   await assert.rejects(fixture({ documentField: { ReadOnlyField: true } }).service.saveDocumentType(job, file, 'Photos'), /read-only/);
   await assert.rejects(fixture().service.saveDocumentType(job, file, 'Invented'), /existing/);
   await fixture({ file: { Document_x0020_Type: 'Legacy' } }).service.saveDocumentType(job, { ...file, Document_x0020_Type: 'Legacy' }, 'Legacy');
-  await assert.rejects(fixture({ mobile: () => true }).service.saveDocumentType(job, file, 'Photos'), /1,024/);
+  await assert.rejects(fixture({ editingBlocked: () => true }).service.saveDocumentType(job, file, 'Photos'), /Custom editing is unavailable/);
   let desktopChecks = 0;
-  await assert.rejects(fixture({ mobile: () => ++desktopChecks > 1 }).service.saveDocumentType(job, file, 'Photos'), /1,024/);
+  await assert.rejects(fixture({ editingBlocked: () => ++desktopChecks > 1 }).service.saveDocumentType(job, file, 'Photos'), /Custom editing is unavailable/);
   await assert.rejects(fixture({ writeStatus: 412 }).service.saveDocumentType(job, file, 'Photos'), /Someone changed/);
 });
 
@@ -380,7 +380,7 @@ test('Status metadata is cached and shared without fetching unrelated metadata f
 });
 
 test('Status-only saves reject permissions, stale ETags, invalid choices and mobile writes', async () => {
-  for (const options of [{ job: { EffectiveBasePermissions: { High: '0', Low: '1' } } }, { job: { 'odata.etag': '"9"' } }, { mobile: () => true }]) {
+  for (const options of [{ job: { EffectiveBasePermissions: { High: '0', Low: '1' } } }, { job: { 'odata.etag': '"9"' } }, { editingBlocked: () => true }]) {
     const { service, calls } = fixture(options); await assert.rejects(service.saveJobStatus(job, '5 Complete'));
     assert.ok(calls.every(call => call.method === 'GET'));
   }
@@ -393,14 +393,14 @@ test('Status save enforces required and read-only field constraints and rechecks
   await assert.rejects(fixture({ statusField: { ReadOnlyField: true } }).service.saveJobStatus(job, '5 Complete'), /read-only/);
   const optional = fixture(); await optional.service.saveJobStatus(job, '');
   assert.deepEqual(optional.calls.find(call => call.method === 'POST').body, { Status: null });
-  let checks = 0; await assert.rejects(fixture({ mobile: () => ++checks > 1 }).service.saveJobStatus(job, '5 Complete'), /1,024/);
+  let checks = 0; await assert.rejects(fixture({ editingBlocked: () => ++checks > 1 }).service.saveJobStatus(job, '5 Complete'), /Custom editing is unavailable/);
 });
 
 test('all badge text palettes meet normal-text contrast on their light surfaces', () => {
   const css = fs.readFileSync(require('node:path').join(__dirname, '../src/webparts/operations/components/Operations.module.scss'), 'utf8');
   const luminance = hex => { const values = hex.match(/../g).map(channel => parseInt(channel, 16) / 255).map(value => value <= .04045 ? value / 12.92 : ((value + .055) / 1.055) ** 2.4); return values[0] * .2126 + values[1] * .7152 + values[2] * .0722; };
   const palettes = [...css.matchAll(/\.tone-\w+ \{ background: #([a-f0-9]{6}); color: #([a-f0-9]{6});/g)];
-  assert.equal(palettes.length, 11);
+  assert.equal(palettes.length, 12);
   for (const [, background, foreground] of palettes) assert.ok((luminance(background) + .05) / (luminance(foreground) + .05) >= 4.5, foreground);
 });
 
@@ -427,8 +427,8 @@ test('rename and recycle reject stale files, moved files, folders, missing versi
       await assert.rejects(service[method](job, file, 'Changed'));
       assert.ok(calls.every(call => call.method === 'GET'));
     }
-    const mobile = fixture({ mobile: () => true });
-    await assert.rejects(mobile.service[method](job, file, 'Changed'), /1,024/);
+    const mobile = fixture({ editingBlocked: () => true });
+    await assert.rejects(mobile.service[method](job, file, 'Changed'), /Custom editing is unavailable/);
     assert.equal(mobile.calls.length, 0);
     const movedJob = fixture({ job: { FileRef: config.jobsRoot + '/Moved' } });
     await assert.rejects(movedJob.service[method](job, file, 'Changed'), /folder moved/);
@@ -440,8 +440,8 @@ test('rename and recycle reject stale files, moved files, folders, missing versi
 test('file writes recheck desktop after reads and never repeat failed mutations', async () => {
   for (const method of ['renameFile', 'recycleFile']) {
     let checks = 0;
-    const changed = fixture({ mobile: () => ++checks > 1, file: { EffectiveBasePermissions: { High: '0', Low: '15' } } });
-    await assert.rejects(changed.service[method](job, file, 'Changed'), /1,024/);
+    const changed = fixture({ editingBlocked: () => ++checks > 1, file: { EffectiveBasePermissions: { High: '0', Low: '15' } } });
+    await assert.rejects(changed.service[method](job, file, 'Changed'), /Custom editing is unavailable/);
     assert.ok(changed.calls.every(call => call.method === 'GET'));
     for (const status of [403, 409, 412, 429, 503]) {
       const failed = fixture({ writeStatus: status, file: { EffectiveBasePermissions: { High: '0', Low: '15' } } });
@@ -464,7 +464,7 @@ test('filename validation preserves extensions and rejects invalid or reserved n
 test('mobile file link uses verified original path independently of the embedded viewer and PDF pilot', async () => {
   const path = job.FileRef + "/Nested #100%/Plan ? O'Brien.pdf";
   const nested = { ...file, FileRef: path, FileLeafRef: "Plan ? O'Brien.pdf" };
-  const { service, calls } = fixture({ file: nested, mobile: () => true });
+  const { service, calls } = fixture({ file: nested, editingBlocked: () => true });
   const actions = await service.fileActions(job, nested);
   const url = new URL(actions.fileUrl);
   assert.equal(actions.fileUrl, rules.documentUrl(path, config.siteUrl));
@@ -492,7 +492,7 @@ test('mobile PDF platform detection includes desktop-mode iPads without using vi
 
 test('native sharing URL uses the configured web, library and verified item, with read-only requests only', async () => {
   const nested = { ...file, FileRef: job.FileRef + '/Plans #1 100%/A & B.pdf', FileLeafRef: 'A & B.pdf', EffectiveBasePermissions: { High: '0', Low: '1' } };
-  const { service, calls } = fixture({ file: nested, mobile: () => true });
+  const { service, calls } = fixture({ file: nested, editingBlocked: () => true });
   const url = new URL(await service.sharingDialogUrl(job, nested));
   assert.equal(url.origin + url.pathname, config.siteUrl + '/_layouts/15/sharedialog.aspx');
   assert.equal(url.searchParams.get('listId'), '{' + config.jobsListId + '}');
@@ -585,7 +585,7 @@ function recyclingFixture(options = {}) {
       return reply({ Id: recycleId, LeafName: file.FileLeafRef, DirName: job.FileRef, ItemState: 1, ...options.entry });
     }
     return reply(parsed.pathname.endsWith('/items(7)') ? job : { ...file, EffectiveBasePermissions: { High: '0', Low: '15' } });
-  } }, options.mobile || (() => false));
+  } }, options.editingBlocked || (() => false));
   return { service, calls };
 }
 
@@ -629,4 +629,106 @@ test('verification accepts source-web-relative directories and nested unusual fi
   assert.equal((await service.verifyRecycledFile(job, file, recycleId)).state, 'verified');
   await assert.rejects(service.verifyRecycledFile(job, file, '../bad'));
   await assert.rejects(service.verifyRecycledFile(job, { ...file, FSObjType: 1 }, recycleId));
+});
+
+const devicePolicy = require('../src/webparts/operations/data/device.ts');
+const desktopDevices = [
+  { userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)', platform: 'Win32', maxTouchPoints: 0 },
+  { userAgent: 'Mozilla/5.0 (Windows NT 10.0; ARM64)', platform: 'Win32', maxTouchPoints: 10 },
+  { userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X)', platform: 'MacIntel', maxTouchPoints: 0 },
+  { userAgent: 'Mozilla/5.0 (X11; Linux x86_64)', platform: 'Linux x86_64', maxTouchPoints: 0 },
+  { userAgent: 'Mozilla/5.0 (X11; CrOS x86_64)', platform: 'Linux x86_64', maxTouchPoints: 0 }
+];
+const readOnlyDevices = [
+  { userAgent: 'Mozilla/5.0 (Linux; Android 15; Phone)', platform: 'Linux armv8l', maxTouchPoints: 5 },
+  { userAgent: 'Mozilla/5.0 (Linux; Android 15; Tablet)', platform: 'Linux armv8l', maxTouchPoints: 5 },
+  { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18)', platform: 'iPhone', maxTouchPoints: 5 },
+  { userAgent: 'Mozilla/5.0 (iPod)', platform: 'iPod', maxTouchPoints: 5 },
+  { userAgent: 'Mozilla/5.0 (iPad)', platform: 'iPad', maxTouchPoints: 5 },
+  { userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X)', platform: 'MacIntel', maxTouchPoints: 5 },
+  { userAgent: 'Mozilla/5.0 (Windows NT 10.0)', platform: 'Win32', maxTouchPoints: 0, userAgentData: { mobile: true } },
+  { userAgent: 'Unrecognized', platform: '', maxTouchPoints: 0 }
+];
+test('device policy recognizes desktops, gives mobile signals precedence and defaults unknown to read-only', () => {
+  for (const device of desktopDevices) {
+    assert.equal(devicePolicy.isDesktopDevice(device), true);
+    assert.equal(devicePolicy.canEditOnDevice(true, device), true);
+    assert.equal(devicePolicy.canEditOnDevice(false, device), false);
+  }
+  for (const device of readOnlyDevices) assert.equal(devicePolicy.canEditOnDevice(true, device), false);
+  assert.match(devicePolicy.editingRestriction(false, desktopDevices[0]), /disabled for this web part/);
+  assert.match(devicePolicy.editingRestriction(true, readOnlyDevices[0]), /phones and tablets/);
+  assert.match(devicePolicy.editingRestriction(true, readOnlyDevices.at(-1)), /not recognized/);
+});
+
+test('all custom write entry points use the shared device/configuration policy independent of layout width', async () => {
+  const invoke = [
+    service => service.saveJob(job, draft), service => service.saveJobStatus(job, '1 Drafting'), service => service.saveJobDrafter(job, 'Ryan M'),
+    service => service.saveNote(job, { Note: 'New', Resolution: '', Hide: false }),
+    service => service.saveDocumentType(job, file, 'Photos'), service => service.renameFile(job, file, 'New'),
+    service => service.recycleFile(job, file)
+  ];
+  for (const device of readOnlyDevices) {
+    for (const call of invoke) {
+      const blocked = fixture({ editingBlocked: () => !devicePolicy.canEditOnDevice(true, device) });
+      await assert.rejects(call(blocked.service), /Custom editing is unavailable/);
+      assert.equal(blocked.calls.length, 0);
+    }
+  }
+  for (const device of desktopDevices) {
+    for (const call of invoke) {
+      const allowed = fixture({ editingBlocked: () => !devicePolicy.canEditOnDevice(true, device), file: { EffectiveBasePermissions: { High: '0', Low: '15' } } });
+      await call(allowed.service); assert.equal(allowed.calls.filter(call => call.method === 'POST').length, 1);
+    }
+  }
+  for (const call of invoke) {
+    const disabled = fixture({ editingBlocked: () => !devicePolicy.canEditOnDevice(false, desktopDevices[0]) });
+    await assert.rejects(call(disabled.service), /Custom editing is unavailable/); assert.equal(disabled.calls.length, 0);
+  }
+});
+
+test('Drafter saves whitelist the field, preserve exact choices and do not depend on Job Number associations', async () => {
+  for (const number of ['', '00127']) {
+    const parent = { ...job, Job_x0020_Number: number, Drafter: 'Not Assigned', Status: '4 Production', Note: 'Keep' };
+    const { service, calls } = fixture({ job: parent, duplicates: true });
+    const saved = await service.saveJobDrafter(parent, 'Ryan M'); assert.equal(saved.Id, parent.Id);
+    const writes = calls.filter(call => call.method === 'POST'); assert.equal(writes.length, 1);
+    assert.deepEqual(writes[0].body, { Drafter: 'Ryan M' }); assert.equal(writes[0].headers['IF-MATCH'], parent['odata.etag']);
+    assert.equal(writes[0].headers['X-HTTP-Method'], 'MERGE'); assert.ok(!calls.some(call => call.url.searchParams.has('$filter')));
+  }
+  const blank = fixture(); await blank.service.saveJobDrafter(job, ''); assert.deepEqual(blank.calls.find(call => call.method === 'POST').body, { Drafter: null });
+  const unassigned = fixture(); await unassigned.service.saveJobDrafter(job, 'Not Assigned'); assert.deepEqual(unassigned.calls.find(call => call.method === 'POST').body, { Drafter: 'Not Assigned' });
+});
+
+test('Drafter metadata loads only its own field and shares its cache with workspace metadata', async () => {
+  const { service, calls } = fixture({ drafterField: { Choices: { results: ['Ryan M', 'Not Assigned'] }, Required: true } });
+  const [first, second] = await Promise.all([service.drafterMetadata(), service.drafterMetadata()]);
+  assert.deepEqual(first, { choices: ['Ryan M', 'Not Assigned'], required: true, readOnly: false }); assert.equal(first, second);
+  assert.equal(calls.length, 1); assert.equal(calls[0].url.searchParams.get('$select'), 'Choices,Required,ReadOnlyField');
+  const metadata = await service.metadata(); assert.deepEqual(metadata.drafters, first.choices);
+  assert.equal(calls.filter(call => call.url.pathname.includes("getbyinternalnameortitle('Drafter')")).length, 1);
+  const invalid = fixture({ drafterField: { Choices: ['Ryan M', 2] } });
+  await assert.rejects(invalid.service.drafterMetadata(), /unavailable/); await assert.rejects(invalid.service.drafterMetadata());
+  assert.equal(invalid.calls.length, 2, 'failed metadata loads can be retried');
+});
+
+test('Drafter saves enforce live permissions, versions, field constraints and desktop guards', async () => {
+  for (const options of [
+    { job: { EffectiveBasePermissions: { High: '0', Low: '1' } } }, { job: { 'odata.etag': '"99"' } },
+    { job: { FileRef: job.FileRef + ' moved' } }, { job: { ContentTypeId: '0x0101' } },
+    { drafterField: { Required: true }, value: '' }, { drafterField: { ReadOnlyField: true } }, { value: 'Unconfigured person' },
+    { editingBlocked: () => true }
+  ]) {
+    const { service, calls } = fixture(options);
+    await assert.rejects(service.saveJobDrafter(job, options.value === undefined ? 'Ryan M' : options.value));
+    assert.ok(calls.every(call => call.method === 'GET'));
+  }
+  const legacyJob = { ...job, Drafter: 'Legacy person' }; const legacy = fixture({ job: legacyJob });
+  await legacy.service.saveJobDrafter(legacyJob, 'Legacy person'); assert.deepEqual(legacy.calls.find(call => call.method === 'POST').body, { Drafter: 'Legacy person' });
+  let checks = 0; const switched = fixture({ editingBlocked: () => ++checks > 1 });
+  await assert.rejects(switched.service.saveJobDrafter(job, 'Ryan M'), /Custom editing/); assert.ok(switched.calls.every(call => call.method === 'GET'));
+  for (const writeStatus of [403, 409, 412, 429, 503]) {
+    const failed = fixture({ writeStatus }); await assert.rejects(failed.service.saveJobDrafter(job, 'Ryan M'));
+    assert.equal(failed.calls.filter(call => call.method === 'POST').length, 1);
+  }
 });

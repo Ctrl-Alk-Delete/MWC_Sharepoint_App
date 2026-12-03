@@ -3,24 +3,41 @@ import * as React from 'react';
 import { createRoot } from 'react-dom/client';
 import Operations from '../src/webparts/operations/components/Operations';
 import { defaultConfig } from '../src/webparts/operations/data/defaultConfig';
-import { renamedFileName } from '../src/webparts/operations/data/rules';
+import { documentUrl, renamedFileName } from '../src/webparts/operations/data/rules';
 import type { DocumentItem, Job, JobNote, OperationsData } from '../src/webparts/operations/data/models';
+import { creationMetadata, estimates } from './creationFixtures';
+import { creationValues, folderName } from '../src/webparts/operations/data/creationRules';
 
 const permissions = { High: '0', Low: '15' };
 const names = ['Northside Library — Reception & Casework', 'Oak Park Medical Center', 'West Loop Office Renovation', 'Cedar Grove Community Center'];
 const jobs: Job[] = names.map((name, index) => ({
-  Id: index + 1, Job_x0020_Number: `00${127 + index}`, Job_x0020_Name: name,
+  Id: index + 1, Job_x0020_Number: index === 0 ? undefined : `00${127 + index}`, Job_x0020_Name: name,
   Status: ['1 Drafting', '2 Out For Review', '4 Production', '5 Complete'][index],
   FileRef: `${defaultConfig.jobsRoot}/${127 + index}`, FileDirRef: defaultConfig.jobsRoot,
   ContentTypeId: defaultConfig.jobContentTypeId, EffectiveBasePermissions: permissions,
-  FileLeafRef: `${127 + index} Job folder`, Quartz: index === 1 ? 'No' : 'Quartz', Tax: 'Tax', In_x002d_Wall: index === 2 ? '' : 'In-Wall Brackets', Street_x0020_Address: '100 Main Street', City: 'Chicago', State: 'IL', Zip: '60601',
-  Drafter: 'Ryan M', Install_x0020_Date: '2026-12-08T06:00:00Z', installationDateLocal: '2026-12-08',
-  FieldValuesAsText: { Install_x0020_Date: 'Dec 8, 2026' }, Note: 'Coordinate field measurements before releasing casework.',
+  FileLeafRef: `${127 + index} Job folder`, Quartz: index === 1 ? 'No' : 'Quartz', Tax: 'Tax', In_x002d_Wall: index === 2 ? '' : 'In-Wall Brackets', Street_x0020_Address: index === 0 ? undefined : '100 Main Street', City: index === 0 ? undefined : 'Chicago', State: index === 0 ? undefined : 'IL', Zip: index === 0 ? undefined : '60601',
+  Drafter: index === 0 ? undefined : 'Ryan M', Install_x0020_Date: '2026-12-08T06:00:00Z', installationDateLocal: '2026-12-08',
+  FieldValuesAsText: { Install_x0020_Date: 'Dec 8, 2026' }, Note: index === 0 ? undefined : 'Coordinate field measurements before releasing casework.',
   'odata.etag': '"1"'
 }));
 const notes: JobNote[] = [{ Id: 1, JobNumber: '00127', Note: 'Confirm access with the superintendent before the site visit.', Resolution: '', Hide: false, EffectiveBasePermissions: permissions }];
 const folders = new Map<string, DocumentItem[]>();
+const shortcutTargets = new Map<number, string>();
 const service: OperationsData = {
+  creationMetadata: async () => creationMetadata,
+  estimates: async suffix => ({ items: estimates.filter(item => item.Status !== 'Awarded' && item.ProjectNumber.startsWith(`EST-${suffix}`)) }),
+  estimate: async id => ({ ...estimates.find(item => item.Id === id)! }),
+  createJob: async (draft, estimate) => {
+    const job: Job = { Id: 100 + jobs.length, ...creationValues(draft), FileRef: `${defaultConfig.jobsRoot}/${folderName(draft)}`, FileDirRef: defaultConfig.jobsRoot, FileLeafRef: folderName(draft), ContentTypeId: defaultConfig.jobContentTypeId, FSObjType: 1, EffectiveBasePermissions: permissions, 'odata.etag': '"1"' } as Job;
+    jobs.push(job); folders.set(job.FileRef, estimate ? [{ Id: 1000 + job.Id, FileLeafRef: 'Estimate.url', FileRef: `${job.FileRef}/Estimate.url`, FSObjType: 0, EffectiveBasePermissions: permissions }] : []);
+    if (estimate) { estimates.find(item => item.Id === estimate.Id)!.Status = 'Awarded'; shortcutTargets.set(1000 + job.Id, documentUrl(estimate.FileRef, defaultConfig.siteUrl)); }
+    return { state: 'complete', progress: { draft, folder: job.FileRef, job, estimate, completed: estimate ? ['documentSet', 'metadata', 'shortcut', 'awarded'] : ['documentSet', 'metadata'] }, message: 'Synthetic job created.' };
+  },
+  recoverJobCreation: async () => { throw new Error('No partial job in this preview.'); },
+  confirmJobCreation: async progress => ({ state: 'unknown', progress, message: 'No interrupted creation in this synthetic preview.' }),
+  estimateShortcutUrl: async (_job, id) => { const target = shortcutTargets.get(id); if (!target) throw new Error('Preview shortcut target is unavailable.'); return target; },
+  drafterMetadata: async () => ({ choices: ['Ryan M', 'Anthony D', 'Nick K', 'Not Assigned', 'Ryan W'], required: false, readOnly: false }),
+  saveJobDrafter: async (job, drafter) => { const current = jobs.find(item => item.Id === job.Id)!; current.Drafter = drafter; return { ...current }; },
   sharingDialogUrl: async () => { throw new Error('Native SharePoint sharing cannot be verified in this local preview. Install the candidate on the SharePoint test site.'); },
   statusMetadata: async () => ({ choices: ['0 Recurring', '1 Drafting', '2 Out For Review', '2.1 Revise & Resubmit', '3 Need To Measure', '4 Production', '5 Complete'], required: false, readOnly: false }),
   saveJobStatus: async (job, status) => { const current = jobs.find(item => item.Id === job.Id)!; current.Status = status; return { ...current }; },

@@ -1,7 +1,9 @@
 import type { DocumentItem, FileActions, Job, JobDraft, JobNote, Metadata, NoteDraft, OperationsConfig, OperationsData, Page, Permissions, Transport } from './models';
-import { assertDesktop, assertFolder, assertJob, can, documentUrl, etag, itemsResource, jobFilter, officeAppUrl, quote, safeUrl, renamedFileName } from './rules';
+import { assertEditingAllowed, assertFolder, assertJob, can, documentUrl, etag, itemsResource, jobFilter, officeAppUrl, quote, safeUrl, renamedFileName } from './rules';
 import { pdfLaunchUrl, type PdfLaunchContext } from './pdfLaunch';
-import type { StatusField, RecycleResult } from './models';
+import type { StatusField, ChoiceField, RecycleResult } from './models';
+import { JobCreationService } from './JobCreationService';
+import type { CreateJobDraft, CreationMetadata, CreationProgress, CreateJobResult, DocumentSetAdapter, Estimate } from './creationModels';
 
 const jobFields = 'Id,Job_x0020_Number,Job_x0020_Name,Status,Drafter,Install_x0020_Date,Note,FileRef,FileDirRef,FileLeafRef,ContentTypeId,EffectiveBasePermissions,FieldValuesAsText/Install_x0020_Date,Quartz,Tax,In_x002d_Wall,Street_x0020_Address,City,State,Zip';
 const noteFields = 'Id,JobNumber,Note,Resolution,Hide,EffectiveBasePermissions';
@@ -11,16 +13,26 @@ type Json = Record<string, unknown>;
 export class OperationsService implements OperationsData {
   private readonly config: OperationsConfig;
   private readonly transport: Transport;
-  private readonly mobile: () => boolean;
+  private readonly editingBlocked: () => boolean;
   private metadataPromise: Promise<Metadata> | undefined;
   private viewPromise: Promise<string> | undefined;
   private sitePromise: Promise<string> | undefined;
   private statusPromise: Promise<StatusField> | undefined;
+  private drafterPromise: Promise<ChoiceField> | undefined;
   private readonly pdfLaunch?: PdfLaunchContext;
-  public constructor(config: OperationsConfig, transport: Transport, mobile: () => boolean, pdfLaunch?: PdfLaunchContext) {
-    this.config = config; this.transport = transport; this.mobile = mobile;
+  private readonly creation: JobCreationService;
+  public constructor(config: OperationsConfig, transport: Transport, editingBlocked: () => boolean, pdfLaunch?: PdfLaunchContext, adapter?: DocumentSetAdapter) {
+    this.config = config; this.transport = transport; this.editingBlocked = editingBlocked;
     this.pdfLaunch = pdfLaunch;
+    this.creation = new JobCreationService(config, transport, editingBlocked, adapter);
   }
+  public creationMetadata(): Promise<CreationMetadata> { return this.creation.creationMetadata(); }
+  public estimates(suffix: string, next?: string): Promise<Page<Estimate>> { return this.creation.estimates(suffix, next); }
+  public estimate(id: number): Promise<Estimate> { return this.creation.estimate(id); }
+  public createJob(draft: CreateJobDraft, estimate?: Estimate): Promise<CreateJobResult> { return this.creation.createJob(draft, estimate); }
+  public confirmJobCreation(progress: CreationProgress): Promise<CreateJobResult> { return this.creation.confirmJobCreation(progress); }
+  public recoverJobCreation(progress: CreationProgress): Promise<CreateJobResult> { return this.creation.recoverJobCreation(progress); }
+  public estimateShortcutUrl(job: Job, fileId: number): Promise<string> { return this.creation.estimateShortcutUrl(job, fileId); }
   private list(id: string): string { return `${this.config.siteUrl}/_api/web/lists(guid'${id}')`; }
   private query(base: string, parameters: Record<string, string>): string {
     const url = new URL(base);
@@ -186,7 +198,7 @@ export class OperationsService implements OperationsData {
     return dialog.href;
   }
   private async verifyFileMutation(job: Job, file: DocumentItem, permission: 4 | 8): Promise<string> {
-    assertDesktop(this.mobile);
+    assertEditingAllowed(this.editingBlocked);
     assertJob(job, this.config); assertFolder(job.FileRef, file.FileRef);
     if (!Number.isSafeInteger(file.Id) || file.Id <= 0 || file.FSObjType !== 0) throw new Error('Select a file, not a folder.');
     if (!Number.isSafeInteger(job.Id) || job.Id <= 0) throw new Error('The jobId must be a positive item ID.');
@@ -205,7 +217,7 @@ export class OperationsService implements OperationsData {
     }
     if (!can(fresh.EffectiveBasePermissions, permission)) throw new Error('You do not have permission for this file action.');
     if (etag(fresh) !== etag(file)) throw new Error('Someone changed this file. Refresh the folder before trying again.');
-    assertDesktop(this.mobile);
+    assertEditingAllowed(this.editingBlocked);
     return url;
   }
   public async renameFile(job: Job, file: DocumentItem, baseName: string): Promise<DocumentItem> {
@@ -222,7 +234,7 @@ export class OperationsService implements OperationsData {
   }
   public async recycleFile(job: Job, file: DocumentItem): Promise<RecycleResult> {
     const url = await this.verifyFileMutation(job, file, 8);
-    assertDesktop(this.mobile);
+    assertEditingAllowed(this.editingBlocked);
     // recycle() returns a receipt. Its ETag enforcement is not documented;
     // validation above is a preflight check, not an atomic concurrency guarantee.
     let receipt: unknown;
@@ -249,7 +261,7 @@ export class OperationsService implements OperationsData {
     } catch { return pending; }
   }
   public async saveDocumentType(job: Job, file: DocumentItem, value: string): Promise<DocumentItem> {
-    assertDesktop(this.mobile);
+    assertEditingAllowed(this.editingBlocked);
     assertJob(job, this.config); assertFolder(job.FileRef, file.FileRef);
     if (!Number.isSafeInteger(file.Id) || file.Id <= 0 || file.FSObjType !== 0) throw new Error('Only files can be classified.');
     if ((await this.job(job.Id)).FileRef !== job.FileRef) throw new Error('The job folder moved. Reload the workspace before classifying files.');
@@ -266,7 +278,7 @@ export class OperationsService implements OperationsData {
     if (field.readOnly) throw new Error('Document Type is read-only.');
     if (!value && field.required) throw new Error('Choose a Document Type.');
     if (value && value !== file.Document_x0020_Type && !field.fillIn && !field.choices.includes(value)) throw new Error('Choose an existing Document Type.');
-    assertDesktop(this.mobile);
+    assertEditingAllowed(this.editingBlocked);
     await this.request(`${this.list(this.config.jobsListId)}/items(${file.Id})`, 'POST', {
       'Content-Type': 'application/json;odata=nometadata', 'IF-MATCH': etag(file), 'X-HTTP-Method': 'MERGE'
     }, JSON.stringify({ Document_x0020_Type: value || null }));
@@ -296,12 +308,12 @@ export class OperationsService implements OperationsData {
     if (!this.metadataPromise) {
       this.metadataPromise = Promise.all([
         this.statusMetadata(),
-        this.request(`${this.list(this.config.jobsListId)}/fields/getbyinternalnameortitle('Drafter')?$select=Choices`),
+        this.drafterMetadata(),
         this.request(`${this.list(this.config.notesListId)}?$select=EffectiveBasePermissions`),
         this.request(`${this.list(this.config.jobsListId)}/fields/getbyinternalnameortitle('Document_x0020_Type')?$select=Choices,Required,ReadOnlyField,FillInChoice`)
       ]).then(([status, drafter, notes, document]) => {
         const choices = (value: unknown): string[] => Array.isArray(value) ? value as string[] : (value as { results: string[] }).results;
-        return { statuses: status.choices, drafters: choices(drafter.Choices), notesPermissions: notes.EffectiveBasePermissions as Permissions,
+        return { statuses: status.choices, drafters: drafter.choices, notesPermissions: notes.EffectiveBasePermissions as Permissions,
           documentType: { choices: choices(document.Choices), required: document.Required === true, readOnly: document.ReadOnlyField === true, fillIn: document.FillInChoice === true } };
       }).catch(error => { this.metadataPromise = undefined; throw error; });
     }
@@ -316,21 +328,44 @@ export class OperationsService implements OperationsData {
     return this.statusPromise;
   }
   public async saveJobStatus(job: Job, status: string): Promise<Job> {
-    assertDesktop(this.mobile);
+    assertEditingAllowed(this.editingBlocked);
     const fresh = await this.job(job.Id);
     if (!can(fresh.EffectiveBasePermissions, 4)) throw new Error('You do not have permission to edit this job.');
     if (etag(fresh) !== etag(job)) throw new Error('Someone changed this job. Your draft is kept. Refresh jobs after copying your draft to compare.');
     const field = await this.statusMetadata();
     if (field.readOnly) throw new Error('Status is read-only.');
     if ((!status && field.required) || (status && status !== fresh.Status && !field.choices.includes(status))) throw new Error('Choose an existing Status.');
-    assertDesktop(this.mobile);
+    assertEditingAllowed(this.editingBlocked);
     await this.request(`${this.list(this.config.jobsListId)}/items(${job.Id})`, 'POST', {
       'Content-Type': 'application/json;odata=nometadata', 'IF-MATCH': etag(job), 'X-HTTP-Method': 'MERGE'
     }, JSON.stringify({ Status: status || null }));
     return this.job(job.Id);
   }
+  public drafterMetadata(): Promise<ChoiceField> {
+    if (!this.drafterPromise) this.drafterPromise = this.request(`${this.list(this.config.jobsListId)}/fields/getbyinternalnameortitle('Drafter')?$select=Choices,Required,ReadOnlyField`).then(field => {
+      const choices = Array.isArray(field.Choices) ? field.Choices : (field.Choices as { results?: unknown })?.results;
+      if (!Array.isArray(choices) || !choices.every(choice => typeof choice === 'string')) throw new Error('Drafter choices are unavailable.');
+      return { choices: choices as string[], required: field.Required === true, readOnly: field.ReadOnlyField === true };
+    }).catch(error => { this.drafterPromise = undefined; throw error; });
+    return this.drafterPromise;
+  }
+  public async saveJobDrafter(job: Job, drafter: string): Promise<Job> {
+    assertEditingAllowed(this.editingBlocked);
+    const fresh = await this.job(job.Id);
+    if (fresh.Id !== job.Id || fresh.FileRef !== job.FileRef) throw new Error('The job moved or changed. Refresh jobs before editing Drafter.');
+    if (!can(fresh.EffectiveBasePermissions, 4)) throw new Error('You do not have permission to edit this job.');
+    if (etag(fresh) !== etag(job)) throw new Error('Someone changed this job. Your draft is kept. Refresh jobs after copying your draft to compare.');
+    const field = await this.drafterMetadata();
+    if (field.readOnly) throw new Error('Drafter is read-only.');
+    if ((!drafter && field.required) || (drafter && drafter !== fresh.Drafter && !field.choices.includes(drafter))) throw new Error('Choose an existing Drafter.');
+    assertEditingAllowed(this.editingBlocked);
+    await this.request(`${this.list(this.config.jobsListId)}/items(${job.Id})`, 'POST', {
+      'Content-Type': 'application/json;odata=nometadata', 'IF-MATCH': etag(job), 'X-HTTP-Method': 'MERGE'
+    }, JSON.stringify({ Drafter: drafter || null }));
+    return this.job(job.Id);
+  }
   public async saveJob(job: Job, draft: JobDraft): Promise<void> {
-    assertDesktop(this.mobile);
+    assertEditingAllowed(this.editingBlocked);
     const fresh = await this.job(job.Id);
     if (!can(fresh.EffectiveBasePermissions, 4)) throw new Error('You do not have permission to edit this job.');
     if (etag(fresh) !== etag(job)) throw new Error('Someone changed this job. Your draft is kept. Open a fresh copy to compare.');
@@ -344,14 +379,14 @@ export class OperationsService implements OperationsData {
           new Date(`${draft.Install_x0020_Date}T00:00:00Z`).toISOString().slice(0, 10) !== draft.Install_x0020_Date)) throw new Error('Enter a valid installation date.');
       installationDate = draft.Install_x0020_Date ? await this.convertDate('LocalTimeToUTC', `${draft.Install_x0020_Date}T00:00:00`) : null;
     }
-    assertDesktop(this.mobile);
+    assertEditingAllowed(this.editingBlocked);
     await this.request(`${this.list(this.config.jobsListId)}/items(${job.Id})`, 'POST', {
       'Content-Type': 'application/json;odata=nometadata', 'IF-MATCH': etag(job), 'X-HTTP-Method': 'MERGE'
     }, JSON.stringify({ Job_x0020_Name: draft.Job_x0020_Name, Status: draft.Status || null,
       Drafter: draft.Drafter || null, Install_x0020_Date: installationDate, Note: draft.Note }));
   }
   public async saveNote(job: Job, draft: NoteDraft, existing?: JobNote): Promise<void> {
-    assertDesktop(this.mobile);
+    assertEditingAllowed(this.editingBlocked);
     if (!draft.Note.trim()) throw new Error('Enter a note before saving.');
     const freshJob = await this.job(job.Id);
     if (freshJob.Job_x0020_Number !== job.Job_x0020_Number) throw new Error('The Job Number changed. Reload this workspace before saving.');
@@ -368,7 +403,7 @@ export class OperationsService implements OperationsData {
     } else {
       if (!can((await this.metadata()).notesPermissions, 2)) throw new Error('You do not have permission to add notes.');
     }
-    assertDesktop(this.mobile);
+    assertEditingAllowed(this.editingBlocked);
     await this.request(url, 'POST', headers, JSON.stringify({
       Note: draft.Note, Resolution: draft.Resolution, Hide: draft.Hide,
       ...(!existing ? { JobNumber: freshJob.Job_x0020_Number } : {})

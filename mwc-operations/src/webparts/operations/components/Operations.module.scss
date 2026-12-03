@@ -17,6 +17,28 @@
   margin: auto;
   box-sizing: border-box;
   :global {
+    .createJobButton { display: inline-flex; align-items: center; gap: 8px; }
+    .createMenu { position: relative; }
+    .createJobMenu { position: absolute; top: calc(100% + 5px); right: 0; width: min(330px, 85vw); z-index: 20; padding: 6px; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 4px 16px #0003; }
+    .createJobMenu button { display: block; width: 100%; text-align: left; border: 0; }
+    .createJobMenu button:not(:disabled):hover, .createJobMenu button:focus-visible { background: #f1f3f5; }
+    .createJobMenu p { padding: 0 10px; font-size: 13px; }
+    .modal.createJobDialog { width: min(800px, calc(100vw - 24px)); }
+    .creationMethods { display: flex; gap: 8px; flex-wrap: wrap; margin: 18px 0; }
+    .creationMethods [aria-pressed='true'] { background: #e8ecf3; border-color: #363f59; }
+    .creationFields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin: 20px 0; }
+    .creationFields label { display: flex; flex-direction: column; gap: 6px; font-weight: 600; min-width: 0; }
+    .creationFields input, .creationFields select { font-weight: 400; }
+    .estimateSearch { display: flex; align-items: center; margin-top: 6px; }
+    .estimateSearch > span { padding: 10px; background: #f1f3f5; border: 1px solid var(--border); border-right: 0; border-radius: 6px 0 0 6px; }
+    .estimateSearch input { min-width: 0; border-radius: 0 6px 6px 0; }
+    .estimateResults { padding: 0; list-style: none; max-height: 240px; overflow-y: auto; }
+    .estimateResults button { width: 100%; text-align: left; margin-bottom: 6px; }
+    .estimateResults span { display: block; color: var(--muted); margin-top: 4px; font-size: 13px; }
+    .estimateResults [aria-pressed='true'] { background: #e8ecf3; border-color: #363f59; }
+    .folderPreview, .creationOutcome { overflow-wrap: anywhere; }
+    .creationOutcome > button { margin: 16px 10px 0 0; }
+    @media (max-width: 560px) { .creationFields { grid-template-columns: 1fr; } .createJobDialog { padding: 16px; } }
     .fileContextMenu { position: fixed; z-index: 100; min-width: 160px; max-width: calc(100vw - 16px); padding: 4px; background: var(--panel); border: 1px solid var(--border); border-radius: 6px; box-shadow: 0 4px 16px #0003; }
     .fileContextMenu button { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; border: 0; }
     .fileContextMenu button:not(:disabled):hover,
@@ -103,12 +125,14 @@
     .navigationStrip strong { font-size: 12px; text-transform: uppercase; letter-spacing: 1px; min-width: 95px; }
     .navigationStrip a { font-size: 14px; padding: 8px 0; }
     .jobsTable { table-layout: fixed; }
-    .jobsTable th:nth-child(1) { width: 8%; }
-    .jobsTable th:nth-child(2) { width: 23%; }
-    .jobsTable th:nth-child(3) { width: 15%; }
-    .jobsTable th:nth-child(4), .jobsTable th:nth-child(5), .jobsTable th:nth-child(6) { width: 8%; }
-    .jobsTable th:nth-child(7) { width: 22%; }
-    .jobsTable th:nth-child(8) { width: 8%; }
+    .jobsTable .jobNumberColumn { width: 8%; }
+    .jobsTable .jobNameColumn { width: 22%; }
+    .jobsTable .jobStatusColumn { width: 14%; }
+    .jobsTable .jobDrafterColumn { width: 9%; }
+    .jobsTable .jobQuartzColumn, .jobsTable .jobTaxColumn { width: 6%; }
+    .jobsTable .jobInWallsColumn { width: 9%; }
+    .jobsTable .jobNoteColumn { width: 18%; }
+    .jobsTable .jobDirectionsColumn { width: 8%; }
     .jobsTable td { overflow-wrap: anywhere; }
     .jobsTable .status { white-space: normal; }
     .noteExcerpt p { margin: 0 0 4px; font-weight: 400; line-height: 1.5; }
@@ -140,6 +164,10 @@
     .separator { color: var(--muted, #596378); }
     .modal { color: var(--bodyText, #242a38); background: var(--panel, #fff); border: 1px solid var(--border, #d9deea); border-radius: 12px; padding: 24px; box-shadow: 0 12px 50px #0004; max-height: 92dvh; max-width: calc(100vw - 32px); }
     .modal::backdrop { background: #161d32a0; }
+    .modal { box-sizing: border-box; overflow: auto; }
+    .editForm, .editForm fieldset, .statusEditor, .classificationEditor { min-width: 0; }
+    .editForm input, .editForm select, .editForm textarea, .statusEditor select, .classificationEditor select { min-width: 0; max-width: 100%; box-sizing: border-box; }
+    .fileSuccess { flex-wrap: wrap; }
     .fileSuccess { position: sticky; top: 0; z-index: 6; display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 16px; margin: 12px 0; background: #edf7ef; color: #20552c; border: 1px solid #a7c9ae; border-radius: 6px; }
     .modal.fileActionDialog { width: 480px; box-sizing: border-box; overflow: auto; }
     .modal.fileShareDialog { width: 760px; }
@@ -229,7 +257,11 @@
     .tone-indigo { background: #e8eaff; color: #3f438a; }
     .badgeButton { padding: 3px; border: 0; background: transparent; text-decoration: none; min-height: 44px; }
     .badgeButton:hover .choiceBadge { box-shadow: 0 0 0 1px currentColor; }
-    .statusEditor { min-width: 210px; max-width: 330px; }
+    .tone-drafter { background: #e8ecf3; color: #363f59; }
+    .cardJobChoices { display: flex; gap: 12px 24px; flex-wrap: wrap; align-items: flex-start; }
+    .cardJobChoices > div { min-width: 0; }
+    .cardJobChoices .choiceLabel { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+    .statusEditor { min-width: 0; width: 100%; max-width: 330px; }
     .statusEditor .actions { margin-top: 8px; gap: 8px; }
   }
 }

@@ -52,5 +52,8 @@
       "label": "Product Catalog",
       "url": "/sites/MWC/Lists/Products/AllItems.aspx"
     }
-  ]
+  ],
+  "estimatesListId": "1f366538-6687-4b5e-ac48-010467e0355a",
+  "estimatesRoot": "/sites/MWC/Estimates",
+  "estimateContentTypeId": "0x0120D52000459B4833EE2C0F48BA41739A8CDBE2A900999B088ABE9683458FCC22B29346A623"
 }

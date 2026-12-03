@@ -1,3 +1,4 @@
+import { isPhoneOrTablet, type DeviceSignals } from './device';
 export interface PdfLaunchContext {
   enabled: boolean;
   eligible: () => boolean;
@@ -23,9 +24,7 @@ export function pdfLaunchUrl(input: { fileId?: string; siteId?: string; listId?:
   return `odopen://openFile/?${parameters.toString().replace(/\+/g, '%20')}`;
 }
 
-// Device family is separate from the viewport-based custom-editing policy.
-export function isMobilePdfPlatform(device: { userAgent: string; platform: string; maxTouchPoints: number }): boolean {
-  return /Android|iPhone|iPad|iPod/i.test(device.userAgent) ||
-    /iPhone|iPad|iPod/i.test(device.platform) ||
-    (device.platform === 'MacIntel' && device.maxTouchPoints > 1);
+// PDF-specific caller name retained; device-family detection is shared.
+export function isMobilePdfPlatform(device: DeviceSignals): boolean {
+  return isPhoneOrTablet(device);
 }

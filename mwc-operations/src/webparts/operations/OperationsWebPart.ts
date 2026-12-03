@@ -1,3 +1,4 @@
+import { canEditOnDevice } from './data/device';
 import * as React from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { Version } from '@microsoft/sp-core-library';
@@ -9,7 +10,7 @@ import Operations from './components/Operations';
 import { OperationsService } from './data/OperationsService';
 import type { OperationsConfig, Transport } from './data/models';
 import { defaultConfig } from './data/defaultConfig';
-import { isMobile, validateConfig } from './data/rules';
+import { isNarrowLayout, validateConfig } from './data/rules';
 
 export interface IOperationsWebPartProps { mode: 'home' | 'workspace'; configuration: string; enableEditing: boolean; enablePdfAppPilot: boolean; }
 export default class OperationsWebPart extends BaseClientSideWebPart<IOperationsWebPartProps> {
@@ -29,9 +30,9 @@ export default class OperationsWebPart extends BaseClientSideWebPart<IOperations
         const transport: Transport = { request: (url, method, headers, body) => method === 'GET'
           ? this.context.spHttpClient.get(url, SPHttpClient.configurations.v1, { headers })
           : this.context.spHttpClient.post(url, SPHttpClient.configurations.v1, { headers, body }) };
-        this.service = new OperationsService(config, transport, () => isMobile() || !this.properties.enableEditing, {
+        this.service = new OperationsService(config, transport, () => !canEditOnDevice(!!this.properties.enableEditing), {
           enabled: !!this.properties.enablePdfAppPilot,
-          eligible: () => /^Win/i.test(navigator.platform) && !isMobile(),
+          eligible: () => /^Win/i.test(navigator.platform) && !isNarrowLayout(),
           email: this.context.pageContext.user.email,
           userId: this.context.pageContext.aadInfo?.userId.toString()
         });
